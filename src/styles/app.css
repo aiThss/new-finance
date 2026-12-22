@@ -169,6 +169,40 @@
     stroke-linecap: round;
     stroke-dasharray: 7 6;
   }
+  /* Nút AI nổi: vòng chỉ khâu xoay chậm, hai ngôi sao lấp lánh. Chỉ động trong phạm vi nút, không lan ra trang. */
+  .ai-rail {
+    animation: fade-in 260ms var(--ease-out);
+  }
+  .ai-mark {
+    position: relative;
+    display: grid;
+    flex: none;
+    width: 52px;
+    height: 52px;
+    place-items: center;
+  }
+  .ai-mark > svg {
+    position: absolute;
+  }
+  .ai-ring {
+    inset: 0;
+    fill: none;
+    stroke: var(--thread);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-dasharray: 5.5 4.5;
+    animation: ai-turn 14s linear infinite;
+  }
+  .ai-word {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.01em;
+  }
+  .ai-star {
+    fill: var(--thread);
+    animation: ai-twinkle 2.8s var(--ease-out) infinite;
+  }
   .panel {
     border-radius: 22px;
     background: var(--surface);
@@ -279,6 +313,22 @@
     transform: translateY(8px);
   }
 }
+@keyframes ai-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes ai-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.6);
+  }
+  45% {
+    opacity: 1;
+    transform: scale(1.15) rotate(45deg);
+  }
+}
 @media (min-width: 720px) {
   @keyframes sheet-in {
     from {
@@ -297,5 +347,9 @@
   *::after {
     animation-duration: 1ms !important;
     transition-duration: 1ms !important;
+  }
+  .ai-ring,
+  .ai-star {
+    animation: none !important;
   }
 }

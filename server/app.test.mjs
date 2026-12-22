@@ -64,6 +64,36 @@ describe("máy chủ AI", { concurrency: true }, () => {
     assert.equal(response.status, 429);
     assert.ok(!(await response.text()).includes("SECRET"));
   });
+  it("gặp 429 thì nhảy lần lượt qua ba model", async () => {
+    const chain = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+    for (const free of [0, 1, 2, 3]) {
+      const tried = [];
+      const call = await start({
+        generate: async ({ model }) => {
+          tried.push(model);
+          if (tried.length <= free) throw Object.assign(new Error("QUOTA"), { status: 429 });
+          return reply(draft);
+        },
+      });
+      const response = await call("/api/ai/parse-transaction", { text: "a", context });
+      assert.equal(response.status, free === 3 ? 429 : 200);
+      assert.deepEqual(tried, chain.slice(0, free + 1));
+    }
+  });
+  it("lỗi khác 429 thì không nhảy model", async () => {
+    for (const status of [400, 403, 500, 503]) {
+      let calls = 0;
+      const call = await start({ generate: async () => { calls++; throw Object.assign(new Error("UPSTREAM"), { status }); } });
+      assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 502);
+      assert.equal(calls, 1);
+    }
+  });
+  it("GEMINI_MODEL thay được chuỗi model", async () => {
+    const tried = [];
+    const call = await start({ env: { GEMINI_MODEL: " model-a , model-b," }, generate: async ({ model }) => { tried.push(model); throw Object.assign(new Error("QUOTA"), { status: 429 }); } });
+    assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 429);
+    assert.deepEqual(tried, ["model-a", "model-b"]);
+  });
   it("Bearer token tùy chọn", async () => {
     const call = await start({ env: { AI_ACCESS_TOKEN: "abc" } });
     const body = { text: "a", context };

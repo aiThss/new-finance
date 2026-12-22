@@ -96,7 +96,8 @@ export function buildInteraction(kind, payload, model = DEFAULT_MODEL) {
     store: false,
     input: kind === "receipt" ? [{ type: "text", text }, { type: "image", data: image, mime_type: mimeType }] : text,
     system_instruction: kind === "insights" ? INSIGHT_RULES : kind === "receipt" ? `${ENTRY_RULES}\n${RECEIPT_RULES}` : ENTRY_RULES,
-    generation_config: { thinking_level: kind === "parse-transaction" ? "low" : "medium", max_output_tokens: 2500 },
+    // Mức trần gồm cả phần suy nghĩ và cắt cứng: đặt thấp thì model suy nghĩ nhiều trả về dở dang.
+    generation_config: { thinking_level: kind === "parse-transaction" ? "low" : "medium", max_output_tokens: 8192 },
     ...(kind === "insights" ? {} : { response_format: { type: "text", mime_type: "application/json", schema: draftJsonSchema } }),
   };
 }

@@ -63,7 +63,7 @@ export function Dock({ onAdd, onScan }: { onAdd: () => void; onScan: () => void 
           size="xl"
           aria-label="Quét hóa đơn"
           title="Quét hóa đơn"
-          className="size-14 max-[374px]:size-13 shrink-0 bg-surface !px-0 text-accent"
+          className="!size-14 max-[374px]:!size-13 shrink-0 bg-surface !px-0 text-accent"
           onClick={() => {
             haptic();
             onScan();
@@ -77,7 +77,7 @@ export function Dock({ onAdd, onScan }: { onAdd: () => void; onScan: () => void 
           size="xl"
           aria-label="Ghi giao dịch"
           title="Ghi giao dịch"
-          className="size-14 max-[374px]:size-13 shrink-0 bg-thread !px-0 text-on-thread"
+          className="!size-14 max-[374px]:!size-13 shrink-0 bg-thread !px-0 text-on-thread"
           onClick={() => {
             haptic();
             onAdd();

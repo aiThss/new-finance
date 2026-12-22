@@ -36,7 +36,7 @@ export function Money({ value, sign = false, tone = "none", className = "" }: { 
 export function Screen({ title, back, actions, children }: { title: string; back?: Path; actions?: ReactNode; children: ReactNode }) {
   const online = useOnline();
   return (
-    <main className="screen-in mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-5 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(env(safe-area-inset-bottom)+120px)]">
+    <main className="screen-in mx-auto flex w-full max-w-[1040px] flex-col gap-5 px-5 pt-[calc(env(safe-area-inset-top)+14px)] pb-[calc(env(safe-area-inset-bottom)+148px)]">
       <header className="flex min-h-12 items-center gap-3">
         {back && <IconButton icon={ArrowLeft} label="Quay lại" onClick={() => goBack(back)} />}
         <h1 className="min-w-0 flex-1 truncate text-[26px] leading-tight font-bold tracking-tight">{title}</h1>

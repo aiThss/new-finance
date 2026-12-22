@@ -3,9 +3,12 @@ import { resolve } from "node:path";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { AI_KINDS, DEFAULT_MODEL, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
+import { AI_KINDS, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
 
+/** Tính chung cho cả chuỗi model, không phải từng model. */
 const TIMEOUT_MS = 25_000;
+/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt thì model sau vẫn chạy. */
+const MODELS = "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.5-flash-lite";
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
 /** Gọi model. Lỗi mang theo `status`, không bao giờ mang nội dung phản hồi gốc. */
@@ -21,10 +24,22 @@ async function callModel(body, { apiKey, signal }) {
   return response.json();
 }
 
+/** Thử lần lượt từng model. Chỉ nhảy sang model kế khi gặp 429; lỗi khác trả về ngay. */
+async function firstAvailable(models, call) {
+  for (const [i, model] of models.entries()) {
+    try {
+      return await call(model);
+    } catch (error) {
+      if (error?.status !== 429 || i === models.length - 1) throw error;
+    }
+  }
+}
+
 const digest = (text) => createHash("sha256").update(text).digest();
 
 export function createApp({ env = process.env, generate = callModel, limits = {} } = {}) {
   const { perMinute = 10, perHour = 120 } = limits;
+  const models = (env.GEMINI_MODEL?.trim() || MODELS).split(",").map((s) => s.trim()).filter(Boolean);
   const app = express();
   // Chỉ tin reverse proxy nội bộ; không tin X-Forwarded-For do người gọi tự đặt.
   app.set("trust proxy", env.TRUST_PROXY || "loopback, linklocal, uniquelocal");
@@ -87,8 +102,9 @@ export function createApp({ env = process.env, generate = callModel, limits = {}
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
       res.on("close", () => !res.writableEnded && controller.abort());
       try {
-        const body = buildInteraction(kind, payload.data, env.GEMINI_MODEL || DEFAULT_MODEL);
-        const raw = await generate(body, { apiKey: env.GEMINI_API_KEY, signal: controller.signal });
+        const raw = await firstAvailable(models, (model) =>
+          generate(buildInteraction(kind, payload.data, model), { apiKey: env.GEMINI_API_KEY, signal: controller.signal }),
+        );
         let result;
         try {
           result = readInteraction(kind, raw);

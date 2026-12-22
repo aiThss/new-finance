@@ -26,10 +26,12 @@ npm run build      # bản web/PWA vào dist/
 
 Nút **Quét hóa đơn** nằm cạnh nút + ở mọi màn và ở đầu form ghi giao dịch: chọn ảnh là AI đọc ngay rồi điền sẵn form, người dùng xem lại và tự bấm lưu.
 
+Nút **AI** nổi trên mọi màn, chạm để mở Trợ lý AI, kéo để dời chỗ.
+
 Có hai cách, chọn một:
 
 - **Key cá nhân**: người dùng nhập key Gemini trong Cài đặt. Trên Android key được mã hóa bằng Android Keystore và không trả về JavaScript; trên web key chỉ nằm trong RAM.
-- **Máy chủ riêng**: chép `.env.example` thành `.env`, điền `GEMINI_API_KEY`, chạy `npm start`. Để APK gọi được, build với `VITE_API_BASE_URL=https://máy-chủ-của-bạn` và giữ `https://localhost` trong `ALLOWED_ORIGINS`.
+- **Máy chủ riêng**: chép `.env.example` thành `.env`, điền `GEMINI_API_KEY`, chạy `npm start`. Máy chủ gọi `gemini-4-hydrogen` trước, gặp 429 thì tự chuyển sang `gemini-3.8-flash` rồi `gemini-3.5-flash-lite`; đổi thứ tự bằng `GEMINI_MODEL`. Để APK gọi được, build với `VITE_API_BASE_URL=https://máy-chủ-của-bạn` và giữ `https://localhost` trong `ALLOWED_ORIGINS`.
 
 Không đặt bí mật vào biến `VITE_`: chúng nằm trong bản build.
 

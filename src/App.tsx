@@ -7,6 +7,7 @@ import { More } from "./screens/More";
 import { openScan } from "./screens/Scan";
 import { openTransactionForm } from "./screens/TransactionForm";
 import { Transactions, Trash } from "./screens/Transactions";
+import { AiBubble } from "./ui/AiBubble";
 import { DataProvider, useData } from "./ui/data";
 import { Dock } from "./ui/Dock";
 import { ErrorBoundary } from "./ui/ErrorBoundary";
@@ -77,6 +78,7 @@ function Shell() {
       <Suspense fallback={<div className="min-h-dvh" />}>
         <Current key={path} />
       </Suspense>
+      <AiBubble />
       <Dock onAdd={() => add()} onScan={() => withAccount(() => openScan((preset) => openTransactionForm({ preset })))} />
       <SheetHost />
     </>
