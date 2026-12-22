@@ -1,4 +1,4 @@
-import { buildInteraction, DEFAULT_MODEL, draftSchema, readInteraction, type AiDraft, type InsightsPayload, type ParsePayload, type ReceiptPayload } from "../../shared/ai-contract.mjs";
+import { buildInteraction, draftSchema, MODELS, readInteraction, type AiDraft, type AiKind, type AiPayload, type InsightsPayload, type ParsePayload, type ReceiptPayload } from "../../shared/ai-contract.mjs";
 import { isAndroid } from "../lib/platform";
 import { accessToken, savedKeys, secureAi, webKey } from "./keys";
 
@@ -54,26 +54,36 @@ function google(path: "interactions" | "models", body: string | undefined, signa
         secureAi.cancel({ id }).catch(() => {});
         reject(new Error("aborted"));
       });
-      secureAi.request({ id, path, ...(body ? { body } : { model: DEFAULT_MODEL }) }).then(resolve, reject);
+      secureAi.request({ id, path, ...(body ? { body } : { model: MODELS[0] }) }).then(resolve, reject);
     });
   }
   const headers = { "x-goog-api-key": webKey() };
   return body
     ? web(`${GOOGLE}/interactions`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body, signal })
-    : web(`${GOOGLE}/models/${DEFAULT_MODEL}`, { headers, signal });
+    : web(`${GOOGLE}/models/${MODELS[0]}`, { headers, signal });
+}
+
+/** Gọi model ưu tiên trước, hết lượt (429) thì sang model kế. Mọi lần thử dùng chung một hạn giờ. */
+async function firstAvailable(kind: AiKind, payload: AiPayload, signal: AbortSignal): Promise<Reply> {
+  let reply: Reply = { status: 429, body: "" };
+  for (const model of MODELS) {
+    if (signal.aborted) throw new Error("aborted");
+    reply = await google("interactions", JSON.stringify(buildInteraction(kind, payload, model)), signal);
+    if (reply.status !== 429) break;
+  }
+  return reply;
 }
 
 function personalKeyError(status: number): AiError {
   if ([400, 401, 403].includes(status)) return new AiError("Key Gemini chưa đúng hoặc chưa được cấp quyền. Kiểm tra trong Cài đặt.");
-  if (status === 429) return new AiError("Key đã hết lượt miễn phí hoặc gọi quá nhanh. Thử lại sau ít phút.");
+  if (status === 429) return new AiError("Key đã hết lượt ở mọi model hoặc gọi quá nhanh. Thử lại sau ít phút.");
   return new AiError("AI tạm thời không khả dụng. Dữ liệu của bạn không bị ảnh hưởng.");
 }
 const invalid = () => new AiError("AI trả về dữ liệu chưa hợp lệ. Thử lại hoặc nhập thủ công.");
 
-async function call(kind: "parse-transaction" | "receipt" | "insights", payload: ParsePayload | ReceiptPayload | InsightsPayload, signal?: AbortSignal): Promise<{ draft: AiDraft } | { text: string }> {
+async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Promise<{ draft: AiDraft } | { text: string }> {
   if (savedKeys().geminiKey) {
-    const body = JSON.stringify(buildInteraction(kind, payload));
-    const reply = await guarded(signal, (s) => google("interactions", body, s));
+    const reply = await guarded(signal, (s) => firstAvailable(kind, payload, s));
     if (reply.status !== 200) throw personalKeyError(reply.status);
     try {
       return readInteraction(kind, JSON.parse(reply.body));

@@ -4,7 +4,8 @@
  */
 import { z } from "zod";
 
-export const DEFAULT_MODEL = "gemini-3.5-flash-lite";
+/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt (429) thì model sau vẫn chạy. */
+export const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 /** ~4 MB base64. */
 export const MAX_IMAGE_BASE64 = 4 * 1024 * 1024;
 export const AI_KINDS = ["parse-transaction", "receipt", "insights"];
@@ -87,7 +88,7 @@ const RECEIPT_RULES = [
 const INSIGHT_RULES =
   "Trả lời ngắn gọn bằng tiếng Việt về thu chi cá nhân. Chỉ diễn giải các số liệu đã được cung cấp; không suy đoán giao dịch cụ thể, không tư vấn đầu tư. Nếu số liệu không đủ để trả lời, nói rõ là không đủ. Viết văn bản thường, không dùng markdown. Số tiền viết kiểu 1.200.000 ₫.";
 
-export function buildInteraction(kind, payload, model = DEFAULT_MODEL) {
+export function buildInteraction(kind, payload, model = MODELS[0]) {
   const input = requestSchemas[kind].parse(payload);
   const { image, mimeType, ...rest } = input;
   const text = JSON.stringify(rest);

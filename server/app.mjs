@@ -3,12 +3,10 @@ import { resolve } from "node:path";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { AI_KINDS, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
+import { AI_KINDS, MODELS, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
 
 /** Tính chung cho cả chuỗi model, không phải từng model. */
 const TIMEOUT_MS = 25_000;
-/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt thì model sau vẫn chạy. */
-const MODELS = "gemini-4-hydrogen,gemini-3.8-flash,gemini-3.5-flash-lite";
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
 /** Gọi model. Lỗi mang theo `status`, không bao giờ mang nội dung phản hồi gốc. */
@@ -39,7 +37,8 @@ const digest = (text) => createHash("sha256").update(text).digest();
 
 export function createApp({ env = process.env, generate = callModel, limits = {} } = {}) {
   const { perMinute = 10, perHour = 120 } = limits;
-  const models = (env.GEMINI_MODEL?.trim() || MODELS).split(",").map((s) => s.trim()).filter(Boolean);
+  const custom = (env.GEMINI_MODEL ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const models = custom.length ? custom : MODELS;
   const app = express();
   // Chỉ tin reverse proxy nội bộ; không tin X-Forwarded-For do người gọi tự đặt.
   app.set("trust proxy", env.TRUST_PROXY || "loopback, linklocal, uniquelocal");

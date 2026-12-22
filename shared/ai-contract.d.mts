@@ -26,7 +26,7 @@ export type ReceiptPayload = { image: string; mimeType: "image/jpeg" | "image/pn
 export type InsightsPayload = { question: string; summary: InsightsSummary };
 export type AiPayload = ParsePayload | ReceiptPayload | InsightsPayload;
 
-export const DEFAULT_MODEL: string;
+export const MODELS: readonly [string, ...string[]];
 export const MAX_IMAGE_BASE64: number;
 export const AI_KINDS: readonly AiKind[];
 export const draftSchema: z.ZodType<AiDraft>;

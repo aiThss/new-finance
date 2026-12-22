@@ -1,9 +1,9 @@
 {
   "name": "tui-nho",
-  "version": "1.2.0",
-  "androidVersionCode": 3,
+  "version": "1.2.1",
+  "androidVersionCode": 4,
   "private": true,
-  "repository": "aiThss/tui-nho",
+  "repository": "aiThss/new-finance",
   "type": "module",
   "description": "Túi Nhỏ — sổ thu chi cá nhân tiếng Việt, chạy hoàn toàn trên máy.",
   "scripts": {
