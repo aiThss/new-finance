@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Tệp sao lưu và CSV đưa sang hộp chia sẻ. -->
+    <cache-path name="exports" path="exports/" />
+    <!-- Ảnh vừa chụp để đọc hóa đơn. -->
+    <external-files-path name="captures" path="Pictures/" />
+    <!-- APK cập nhật đã tải. -->
+    <external-files-path name="updates" path="updates/" />
+</paths>

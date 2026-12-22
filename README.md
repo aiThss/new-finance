@@ -1,0 +1,58 @@
+# Túi Nhỏ
+
+Sổ thu chi cá nhân tiếng Việt cho web và Android. Không cần đăng nhập; mọi dữ liệu nằm trên máy người dùng (IndexedDB). AI là phần tùy chọn, mặc định tắt.
+
+## Chạy trên máy
+
+```
+npm install
+npm run dev        # http://localhost:5173
+npm run check      # kiểu dữ liệu, eslint, test ứng dụng, test máy chủ, phiên bản (chạy song song)
+npm run build      # bản web/PWA vào dist/
+```
+
+## Mã nguồn
+
+| Thư mục | Nội dung |
+|---|---|
+| `src/domain` | Nghiệp vụ thuần: tiền, ngày, giao dịch, chốt sổ, ngân sách, định kỳ, báo cáo, sao lưu. Không phụ thuộc giao diện. |
+| `src/db` | Dexie: lược đồ và các thao tác ghi nguyên khối. |
+| `src/screens`, `src/ui` | Màn hình và thành phần dùng chung. |
+| `src/ai`, `shared`, `server` | Gọi AI, hợp đồng dữ liệu chung, máy chủ proxy. |
+| `src/update`, `android/.../ApkUpdaterPlugin.java` | Kiểm tra, tải và cài bản mới. |
+| `src/components/liquid-glass` | Bộ kính Liquid Glass gốc. Không sửa trực tiếp. |
+
+## Trợ lý AI
+
+Có hai cách, chọn một:
+
+- **Key cá nhân**: người dùng nhập key Gemini trong Cài đặt. Trên Android key được mã hóa bằng Android Keystore và không trả về JavaScript; trên web key chỉ nằm trong RAM.
+- **Máy chủ riêng**: chép `.env.example` thành `.env`, điền `GEMINI_API_KEY`, chạy `npm start`. Để APK gọi được, build với `VITE_API_BASE_URL=https://máy-chủ-của-bạn` và giữ `https://localhost` trong `ALLOWED_ORIGINS`.
+
+Không đặt bí mật vào biến `VITE_`: chúng nằm trong bản build.
+
+## Build APK
+
+Cần JDK 21 và Android SDK 36.
+
+```
+npm run keystore   # chỉ một lần: tạo khóa ký ở ~/.tuinho-signing
+npm run apk        # kiểm tra, build, ký, soát lại → releases/v<phiên bản>/tui-nho.apk
+```
+
+**Sao lưu thư mục `~/.tuinho-signing`.** Android chỉ nhận bản cập nhật ký bằng đúng khóa này; mất khóa thì người dùng phải gỡ app và cài lại, tức là mất dữ liệu nếu chưa xuất sao lưu.
+
+## Phát hành bản mới
+
+`package.json` là nơi duy nhất ghi `version`, `androidVersionCode` và `repository`.
+
+```
+npm run version:bump patch      # hoặc minor, major
+git commit -am "Phát hành 1.0.1" && git tag v1.0.1
+npm run apk
+npm run release                 # đẩy tag, tạo GitHub Release kèm APK, rồi đẩy main
+```
+
+Ứng dụng đọc bản mới nhất từ GitHub Releases. Nếu GitHub trả 403/429, nó đọc `version` trong `raw.githubusercontent.com/<kho>/main/package.json`. Vì vậy `main` được đẩy **sau** khi APK đã có trên Releases; đừng đẩy tay phiên bản mới lên `main` trước. Kho phải để công khai.
+
+Trước khi cài, app kiểm tra mã SHA-256, tên gói, số phiên bản và chữ ký của tệp tải về.

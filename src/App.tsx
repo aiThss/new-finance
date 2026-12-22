@@ -1,0 +1,103 @@
+import { lazy, Suspense, useEffect, useRef, type ComponentType } from "react";
+import { createPortal } from "react-dom";
+import { GlassToaster } from "@/components/liquid-glass/glass-toast";
+import { openAccountForm } from "./screens/Accounts";
+import { Home } from "./screens/Home";
+import { More } from "./screens/More";
+import { openTransactionForm } from "./screens/TransactionForm";
+import { Transactions, Trash } from "./screens/Transactions";
+import { DataProvider, useData } from "./ui/data";
+import { Dock } from "./ui/Dock";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
+import { notifyInfo } from "./ui/notify";
+import { ConfirmHost, SheetHost } from "./ui/overlays";
+import { navigate, usePath, type Path } from "./ui/router";
+import { usePwaUpdate } from "./update/pwa";
+
+/** Màn ít mở hơn được tải sau, rồi nạp sẵn lúc rảnh để chạm là có ngay. */
+const loaders = {
+  accounts: () => import("./screens/Accounts").then((m) => ({ default: m.Accounts })),
+  categories: () => import("./screens/Categories").then((m) => ({ default: m.Categories })),
+  budgets: () => import("./screens/Budgets").then((m) => ({ default: m.Budgets })),
+  recurring: () => import("./screens/Recurring").then((m) => ({ default: m.Recurring })),
+  reports: () => import("./screens/Reports").then((m) => ({ default: m.Reports })),
+  assistant: () => import("./screens/Assistant").then((m) => ({ default: m.Assistant })),
+  settings: () => import("./screens/Settings").then((m) => ({ default: m.Settings })),
+};
+const routes: Record<Path, ComponentType> = {
+  "/": Home,
+  "/giao-dich": Transactions,
+  "/thung-rac": Trash,
+  "/them": More,
+  "/bao-cao": lazy(loaders.reports),
+  "/tai-khoan": lazy(loaders.accounts),
+  "/danh-muc": lazy(loaders.categories),
+  "/ngan-sach": lazy(loaders.budgets),
+  "/dinh-ky": lazy(loaders.recurring),
+  "/tro-ly": lazy(loaders.assistant),
+  "/cai-dat": lazy(loaders.settings),
+};
+
+function Shell() {
+  const path = usePath();
+  const { ready, activeAccounts } = useData();
+  const Current = routes[path] ?? Home;
+  usePwaUpdate();
+
+  const add = (type?: "expense" | "income") => {
+    if (!activeAccounts.length) {
+      notifyInfo("Tạo ví trước đã", { description: "Mỗi khoản thu chi cần nằm trong một ví." });
+      openAccountForm();
+      return;
+    }
+    openTransactionForm({ preset: type && { type } });
+  };
+
+  // Lối tắt ?add=expense|income: mở form đúng một lần rồi dọn địa chỉ.
+  const linked = useRef(false);
+  useEffect(() => {
+    if (!ready || linked.current) return;
+    linked.current = true;
+    const type = new URLSearchParams(location.search).get("add");
+    if (!type) return;
+    history.replaceState(null, "", `${location.pathname}${location.hash}`);
+    if (type === "expense" || type === "income") add(type);
+  });
+
+  useEffect(() => {
+    if (!(path in routes)) navigate("/", { replace: true });
+  }, [path]);
+  useEffect(() => {
+    const load = () => Object.values(loaders).forEach((l) => void l().catch(() => {}));
+    const timer = setTimeout(load, 1500);
+    return () => clearTimeout(timer);
+  }, []);
+
+  return (
+    <>
+      <Suspense fallback={<div className="min-h-dvh" />}>
+        <Current key={path} />
+      </Suspense>
+      <Dock onAdd={() => add()} />
+      <SheetHost />
+    </>
+  );
+}
+
+export function App() {
+  return (
+    <ErrorBoundary>
+      <DataProvider>
+        <Shell />
+      </DataProvider>
+      {createPortal(
+        <>
+          <ConfirmHost />
+          {/* gather={false}: thông báo hiện ra mà trang đứng yên, không có sóng lan. */}
+          <GlassToaster gather={false} side="top" align="center" maxVisible={3} aria-label="Thông báo" labels={{ less: "Thu gọn", clear: "Xóa hết" }} />
+        </>,
+        document.body,
+      )}
+    </ErrorBoundary>
+  );
+}
