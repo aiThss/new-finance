@@ -78,12 +78,12 @@ export function Transactions() {
         )}
       </div>
 
-      <dl className="panel grid grid-cols-[auto_1fr_1fr] gap-4 px-5 py-4 text-[14px]" aria-live="polite">
-        <div>
+      <dl className="panel grid grid-cols-2 gap-x-4 gap-y-2.5 px-5 py-4 text-[14px] min-[480px]:grid-cols-[auto_1fr_1fr]" aria-live="polite">
+        <div className="max-[479px]:col-span-2 max-[479px]:flex max-[479px]:justify-between">
           <dt className="text-muted">Số giao dịch</dt>
           <dd className="num font-semibold">{result.length.toLocaleString("vi-VN")}</dd>
         </div>
-        <div className="min-w-0 text-right">
+        <div className="min-w-0 min-[480px]:text-right">
           <dt className="text-muted">Tổng thu</dt>
           <dd className="font-semibold">
             <Money value={flow.income} tone="income" />

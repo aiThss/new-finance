@@ -1,4 +1,4 @@
-import { ArrowDownUp, ChevronDown, Trash2 } from "lucide-react";
+import { ArrowDownUp, ChevronDown, ScanLine, Sparkles, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ZodError } from "zod";
 import { GlassTabs } from "@/components/liquid-glass";
@@ -14,6 +14,7 @@ import { emptyMoney, MoneyField, moneyText } from "@/ui/MoneyField";
 import { notify, notifyError } from "@/ui/notify";
 import { openSheet, SheetBody, SheetFooter, useDirty, useSheet } from "@/ui/overlays";
 import { Button, Choices, Field, Money, Notice, TextButton, TextField } from "@/ui/parts";
+import { openScan } from "./Scan";
 
 /** Giá trị điền sẵn khi tạo mới: từ lối tắt, hoặc từ bản nháp AI. */
 export type TransactionPreset = {
@@ -25,6 +26,8 @@ export type TransactionPreset = {
   merchant?: string;
   note?: string;
   occurredAt?: string;
+  /** Lời nhắc của AI về độ tin cậy, hiện ở đầu form. */
+  advice?: string;
 };
 
 export function openTransactionForm(options: { edit?: Transaction; preset?: TransactionPreset; onSaved?: () => void } = {}) {
@@ -74,12 +77,24 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
   const [busy, setBusy] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [round, setRound] = useState(0);
+  const [advice, setAdvice] = useState(preset?.advice);
   const set = (patch: Partial<typeof form>) => {
     setForm((f) => ({ ...f, ...patch }));
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !(key in patch))));
   };
   // Bản nháp AI chưa nằm trong sổ, nên đóng form cũng phải hỏi lại.
   useDirty(JSON.stringify(form) !== JSON.stringify(baseline) || Boolean(preset?.amountMinor && round === 0));
+
+  // Ảnh vừa quét ghi đè các ô AI đọc được, giữ lại phần còn lại đang gõ.
+  const scan = () =>
+    openScan(({ amountMinor, occurredAt, advice, ...read }) => {
+      set({
+        ...Object.fromEntries(Object.entries(read).filter(([, v]) => v !== undefined)),
+        ...(amountMinor && { amount: moneyText(amountMinor) }),
+        ...(occurredAt && { day: dayOf(occurredAt), time: timeOf(occurredAt) }),
+      });
+      setAdvice(advice);
+    });
 
   const { type } = form;
   const ranked = useMemo(
@@ -145,6 +160,7 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
       setForm(next);
       setBaseline(next);
       setErrors({});
+      setAdvice(undefined);
       setRound((n) => n + 1);
       notify("Đã ghi, nhập khoản tiếp theo", { description: draft.title });
     } catch (error) {
@@ -166,12 +182,24 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
           <GlassTabs
             aria-label="Loại giao dịch"
             size="lg"
-            className="flex w-full bg-raised *:flex-1"
+            className="flex w-full bg-raised *:min-w-0 *:flex-1 max-[359px]:*:px-1 max-[359px]:*:text-[13px]"
             highlightClassName="bg-surface dark:bg-accent-soft"
             value={type}
             onValueChange={(next) => set({ type: next, categoryId: next === type ? form.categoryId : "" })}
             options={(["expense", "income", "transfer"] as const).map((value) => ({ value, label: transactionTypeLabels[value] }))}
           />
+        )}
+
+        {advice && (
+          <Notice icon={Sparkles} tone={advice.includes("xem lại") ? "warn" : "info"}>
+            {advice}
+          </Notice>
+        )}
+        {!edit && !advice && (type === "expense" || type === "income") && (
+          <button type="button" onClick={scan} className="press flex min-h-12 items-center justify-center gap-2.5 rounded-[16px] border border-dashed border-edge px-4 text-[14px] font-semibold text-accent">
+            <ScanLine aria-hidden className="size-5" />
+            Quét hóa đơn để điền sẵn
+          </button>
         )}
 
         <MoneyField key={round} hero label="Số tiền (₫)" value={form.amount} onChange={(amount) => set({ amount })} error={errors.amount} suggest={type !== "adjustment"} signed={type === "adjustment"} autoFocus={!edit && !preset?.amountMinor} />
@@ -217,9 +245,9 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
 
         <Field label="Thời gian" error={errors.day}>
           {(a11y) => (
-            <div className="flex gap-2">
-              <input {...a11y} type="date" className="control flex-[3]" value={form.day} max="2100-12-31" min="1900-01-01" onChange={(e) => set({ day: e.target.value })} />
-              <input type="time" aria-label="Giờ" className="control flex-[2]" value={form.time} onChange={(e) => set({ time: e.target.value })} />
+            <div className="flex flex-wrap gap-2">
+              <input {...a11y} type="date" className="control min-w-0 !pr-2 !pl-3 grow basis-34" value={form.day} max="2100-12-31" min="1900-01-01" onChange={(e) => set({ day: e.target.value })} />
+              <input type="time" aria-label="Giờ" className="control min-w-0 !pr-2 !pl-3 grow basis-30" value={form.time} onChange={(e) => set({ time: e.target.value })} />
               {form.day !== dayKey() && (
                 <TextButton className="my-0!" onClick={() => set(nowParts())}>
                   Bây giờ

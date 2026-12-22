@@ -24,6 +24,8 @@ npm run build      # bản web/PWA vào dist/
 
 ## Trợ lý AI
 
+Nút **Quét hóa đơn** nằm cạnh nút + ở mọi màn và ở đầu form ghi giao dịch: chọn ảnh là AI đọc ngay rồi điền sẵn form, người dùng xem lại và tự bấm lưu.
+
 Có hai cách, chọn một:
 
 - **Key cá nhân**: người dùng nhập key Gemini trong Cài đặt. Trên Android key được mã hóa bằng Android Keystore và không trả về JavaScript; trên web key chỉ nằm trong RAM.

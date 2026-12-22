@@ -27,15 +27,18 @@ const text: [string, string[]][] = [
   ["transfer", ["bg", "surface", "raised"]],
   ["warn", ["bg", "surface", "warn-soft"]],
   ["danger", ["bg", "surface", "danger-soft"]],
-  ["on-accent", ["accent"]],
+  ["on-fill", ["fill"]],
   ["on-accent-soft", ["accent-soft"]],
-  ["hero-ink", ["hero-from", "hero-to"]],
-  ["hero-dim", ["hero-from", "hero-to"]],
+  ["on-thread", ["thread"]],
+  ["hero-ink", ["hero"]],
+  ["hero-dim", ["hero"]],
 ];
 const shapes: [string, string[]][] = [
   ["edge", ["surface", "bg"]],
+  ["thread", ["hero"]],
   ["series-income", ["surface"]],
   ["series-expense", ["surface"]],
+  ["series-balance", ["surface"]],
 ];
 
 for (const [name, theme] of Object.entries(themes)) {

@@ -44,17 +44,17 @@ const categoryLooks: Record<string, Look> = {
   "Học tập": [BookOpen, 190],
   "Quà tặng": [Gift, 350],
   "Du lịch": [Plane, 215],
-  Khác: [Shapes, 150],
-  Lương: [Banknote, 160],
+  Khác: [Shapes, 268],
+  Lương: [Banknote, 150],
   Thưởng: [Coins, 85],
-  "Thu nhập khác": [HandCoins, 130],
+  "Thu nhập khác": [HandCoins, 135],
 };
 const accountLooks: Record<AccountType, Look> = {
-  cash: [Wallet, 160],
-  bank: [Landmark, 250],
-  ewallet: [Smartphone, 330],
-  savings: [PiggyBank, 85],
-  credit: [CreditCard, 20],
+  cash: [Wallet, 85],
+  bank: [Landmark, 262],
+  ewallet: [Smartphone, 305],
+  savings: [PiggyBank, 350],
+  credit: [CreditCard, 40],
 };
 
 function Tile({ look: [Icon, hue], className = "" }: { look: Look; className?: string }) {
@@ -64,14 +64,14 @@ function Tile({ look: [Icon, hue], className = "" }: { look: Look; className?: s
     </span>
   );
 }
-const lookOf = (category?: Category): Look => (category && categoryLooks[category.name]) || [Tag, 165];
+const lookOf = (category?: Category): Look => (category && categoryLooks[category.name]) || [Tag, 268];
 
 export const CategoryTile = ({ category, className }: { category?: Category; className?: string }) => <Tile look={lookOf(category)} className={className} />;
 export const AccountTile = ({ type }: { type: AccountType }) => <Tile look={accountLooks[type]} />;
 export function TransactionTile({ t, category }: { t: Transaction; category?: Category }) {
   if (t.type === "transfer") return <Tile look={[ArrowLeftRight, 220]} />;
   if (t.type === "adjustment") return <Tile look={[Scale, 70]} />;
-  return <Tile look={category ? lookOf(category) : [t.type === "income" ? HandCoins : Shapes, 150]} />;
+  return <Tile look={category ? lookOf(category) : [t.type === "income" ? HandCoins : Shapes, 268]} />;
 }
 export function CategoryGlyph({ category }: { category: Category }) {
   const [Icon] = lookOf(category);

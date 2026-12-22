@@ -165,7 +165,7 @@ function Keypad({ onKey, onDone }: { onKey: (key: string) => void; onDone: () =>
           {label}
         </button>
       ))}
-      <button type="button" onClick={onDone} className="press grid h-[52px] place-items-center rounded-[14px] bg-accent text-[16px] font-semibold text-on-accent">
+      <button type="button" onClick={onDone} className="press grid h-[52px] place-items-center rounded-[14px] bg-fill text-[16px] font-semibold text-on-fill">
         Xong
       </button>
     </div>

@@ -12,70 +12,76 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Màu dạng #rrggbb: contrast.test.ts đọc và kiểm tra WCAG, thanh hệ thống Android cũng dùng --bg. */
+/*
+ * Bảng màu "túi vải chàm": chàm và chỉ vàng nghệ chỉ nằm ở thẻ số dư, nút và mục đang chọn.
+ * Thu xanh lá, Chi đỏ. Nền tối là xám đen trung tính, không pha sắc xanh tím.
+ * Cặp xanh lá và đỏ của biểu đồ cố ý lệch độ sáng để người mù màu vẫn phân biệt được.
+ * Màu dạng #rrggbb: contrast.test.ts đọc và kiểm tra WCAG, thanh hệ thống Android cũng dùng --bg.
+ */
 :root {
   color-scheme: light;
-  --bg: #eff4f1;
+  --bg: #f0f1f8;
   --surface: #ffffff;
-  --raised: #e9f0ec;
-  --line: #d5dfda;
-  --edge: #7c8b84;
-  --ink: #10201a;
-  --muted: #50615a;
-  --accent: #0b6b4f;
-  --on-accent: #ffffff;
-  --accent-soft: #d5ece2;
-  --on-accent-soft: #0a5540;
-  --income: #0a6b4c;
-  --expense: #b02a37;
-  --transfer: #0b5f86;
-  --warn: #865000;
-  --warn-soft: #fbeccf;
-  --danger: #b02a37;
-  --danger-soft: #fbe3e4;
-  --series-income: #0b8f6f;
-  --series-expense: #d9573b;
+  --raised: #e7e9f5;
+  --line: #d8dbeb;
+  --edge: #7b81a1;
+  --ink: #171b36;
+  --muted: #535979;
+  --accent: #3442a8;
+  --fill: #3442a8;
+  --on-fill: #ffffff;
+  --accent-soft: #dde1fa;
+  --on-accent-soft: #2a368f;
+  --thread: #f2b233;
+  --on-thread: #1f1a08;
+  --income: #17702f;
+  --expense: #bd2222;
+  --transfer: #4c5374;
+  --warn: #8a4b00;
+  --warn-soft: #fdebcd;
+  --danger: #bd2222;
+  --danger-soft: #fbe3e1;
+  --series-income: #37a24c;
+  --series-expense: #b91c1c;
+  --series-balance: #4453c4;
+  --hero: #2f3c9c;
   --hero-ink: #ffffff;
-  --hero-dim: #d3ebe2;
-  --hero-from: #0c5a45;
-  --hero-to: #0d5470;
-  --hero-glow: #1c8f79;
-  --scrim: rgb(10 25 20 / 0.42);
-  --lift: 0 1px 2px rgb(16 32 26 / 0.05), 0 10px 28px -14px rgb(16 32 26 / 0.22);
+  --hero-dim: #cfd5fa;
+  --scrim: rgb(17 20 42 / 0.45);
+  --lift: 0 1px 2px rgb(23 27 54 / 0.05), 0 10px 28px -14px rgb(23 27 54 / 0.24);
   --tile-l: 0.94;
   --tile-c: 0.035;
   --glyph-l: 0.45;
 }
 .dark {
   color-scheme: dark;
-  --bg: #0b0f0e;
-  --surface: #151b19;
-  --raised: #1f2825;
-  --line: #2c3733;
-  --edge: #74857d;
-  --ink: #edf4f0;
-  --muted: #a3b3ab;
-  --accent: #4fd8a2;
-  --on-accent: #04150e;
-  --accent-soft: #1b3a2f;
-  --on-accent-soft: #9aeccb;
-  --income: #57d9a6;
-  --expense: #ff8f8f;
-  --transfer: #77cdf0;
-  --warn: #ffc76b;
-  --warn-soft: #3a2c10;
-  --danger: #ff8f8f;
-  --danger-soft: #421d20;
-  --series-income: #2bb39a;
-  --series-expense: #e0633f;
-  --hero-from: #0f3f32;
-  --hero-to: #0d3547;
-  --hero-glow: #1b6f5d;
-  --scrim: rgb(0 0 0 / 0.6);
-  --lift: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 14px 32px -18px rgb(0 0 0 / 0.8);
-  --tile-l: 0.3;
-  --tile-c: 0.045;
-  --glyph-l: 0.84;
+  --bg: #101010;
+  --surface: #1b1b1b;
+  --raised: #282828;
+  --line: #363636;
+  --edge: #858585;
+  --ink: #f5f5f5;
+  --muted: #b2b2b2;
+  --accent: #a9bcff;
+  --fill: #4656c6;
+  --accent-soft: #2f3b82;
+  --on-accent-soft: #dbe2ff;
+  --income: #63d67c;
+  --expense: #ff7f78;
+  --transfer: #c4c4c4;
+  --warn: #ffc56e;
+  --warn-soft: #3b2d12;
+  --danger: #ff7f78;
+  --danger-soft: #451d1b;
+  --series-income: #46b35f;
+  --series-expense: #cf3a3a;
+  --series-balance: #7f8fee;
+  --hero: #36429f;
+  --scrim: rgb(0 0 0 / 0.62);
+  --lift: 0 1px 0 rgb(255 255 255 / 0.09) inset, 0 0 0 1px rgb(255 255 255 / 0.04) inset, 0 16px 34px -18px rgb(0 0 0 / 0.9);
+  --tile-l: 0.32;
+  --tile-c: 0.05;
+  --glyph-l: 0.87;
 }
 
 @theme inline {
@@ -88,9 +94,12 @@
   --color-ink: var(--ink);
   --color-muted: var(--muted);
   --color-accent: var(--accent);
-  --color-on-accent: var(--on-accent);
+  --color-fill: var(--fill);
+  --color-on-fill: var(--on-fill);
   --color-accent-soft: var(--accent-soft);
   --color-on-accent-soft: var(--on-accent-soft);
+  --color-thread: var(--thread);
+  --color-on-thread: var(--on-thread);
   --color-income: var(--income);
   --color-expense: var(--expense);
   --color-transfer: var(--transfer);
@@ -142,11 +151,23 @@
 }
 
 @layer app {
+  /* Miếng túi đắp: miệng túi vuông vắn, đáy bo tròn, chỉ khâu chạy sát mép. */
   .hero {
     color: var(--hero-ink);
-    background-image:
-      radial-gradient(circle at 96% 0%, var(--hero-glow) 0%, transparent 46%),
-      linear-gradient(135deg, var(--hero-from) 0%, var(--hero-to) 100%);
+    background: var(--hero);
+    border-radius: 16px 16px 40px 40px;
+  }
+  .stitch {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke: var(--thread);
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-dasharray: 7 6;
   }
   .panel {
     border-radius: 22px;
@@ -167,7 +188,7 @@
   select.control {
     appearance: none;
     padding-right: 44px;
-    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%237c8b84' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center;
+    background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%23858585' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 8 5 5 5-5'/%3E%3C/svg%3E") no-repeat right 14px center;
   }
   .control:focus {
     outline: none;
@@ -190,8 +211,8 @@
     width: 42px;
     height: 42px;
     border-radius: 14px;
-    background: oklch(var(--tile-l) var(--tile-c) var(--h, 165));
-    color: oklch(var(--glyph-l) 0.1 var(--h, 165));
+    background: oklch(var(--tile-l) var(--tile-c) var(--h, 268));
+    color: oklch(var(--glyph-l) 0.1 var(--h, 268));
   }
   .tile > svg {
     width: 20px;

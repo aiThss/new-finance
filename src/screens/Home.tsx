@@ -15,6 +15,22 @@ import { openDailyClose } from "./DailyClose";
 import { openTransactionForm } from "./TransactionForm";
 import { RowGroup, TransactionRow } from "./TransactionRow";
 
+/** Đường chỉ khâu: ngang miệng túi rồi chạy quanh thân. Nửa trên và nửa dưới vẽ riêng vì hai góc bo khác nhau. */
+const Stitches = () => (
+  <svg aria-hidden className="stitch">
+    <svg height="50%">
+      <rect x="9" y="9" rx="8" height="300%" style={{ width: "calc(100% - 18px)" }} />
+    </svg>
+    <svg y="50%" height="50%">
+      <rect x="9" y="-100%" rx="32" style={{ width: "calc(100% - 18px)", height: "calc(200% - 9px)" }} />
+    </svg>
+    {/* Cạnh đáy của một khung cao, chỉ hé ra 4px: rect nhận calc() còn line thì không. */}
+    <svg y="44" height="4">
+      <rect x="9" y="-100" height="102" style={{ width: "calc(100% - 18px)" }} />
+    </svg>
+  </svg>
+);
+
 export function Home() {
   const { ready, today, settings, masked, activeAccounts, transactions, recurring, balances } = useData();
   const month = today.slice(0, 7);
@@ -51,13 +67,14 @@ export function Home() {
     >
       <div className="grid gap-5 min-[900px]:grid-cols-[1.1fr_1fr] min-[900px]:items-start">
         <div className="flex min-w-0 flex-col gap-5">
-          <section aria-label="Tổng số dư" className="hero relative isolate flex flex-col gap-6 rounded-[28px] p-6 shadow-lift">
-            <div>
-              <p className="text-[14px] text-(--hero-dim)">Tổng số dư</p>
-              <p className="mt-0.5 text-[clamp(28px,9.4vw,40px)] leading-tight font-bold tracking-tight">
+          <section aria-label="Tổng số dư" className="hero relative isolate flex flex-col gap-5 px-6 pt-4 pb-7 shadow-lift">
+            <Stitches />
+            <p className="text-[14px] font-medium text-(--hero-dim)">Tổng số dư</p>
+            <div className="mt-2">
+              <p className="text-[clamp(28px,9.4vw,40px)] leading-tight font-bold tracking-tight">
                 <Money value={totalBalance(activeAccounts, balances)} />
               </p>
-              <p className="num mt-1 text-[14px] text-(--hero-dim)">
+              <p className="num mt-1 !whitespace-normal text-[14px] text-(--hero-dim)">
                 {activeAccounts.length} tài khoản đang dùng, {transactions.length.toLocaleString("vi-VN")} giao dịch
               </p>
             </div>

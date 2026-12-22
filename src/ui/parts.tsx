@@ -81,7 +81,7 @@ export function EmptyState({ icon: Icon, title, children, action }: { icon: Luci
 }
 
 export function Notice({ tone = "info", icon: Icon = CircleAlert, children, action }: { tone?: "info" | "warn" | "danger"; icon?: LucideIcon; children: ReactNode; action?: ReactNode }) {
-  const look = { info: "bg-accent-soft text-on-accent-soft", warn: "bg-warn-soft text-warn", danger: "bg-danger-soft text-danger" }[tone];
+  const look = { info: "bg-raised text-ink", warn: "bg-warn-soft text-warn", danger: "bg-danger-soft text-danger" }[tone];
   return (
     <div className={`flex items-start gap-3 rounded-[18px] px-4 py-3 text-[14px] ${look}`} role={tone === "danger" ? "alert" : undefined}>
       <Icon aria-hidden className="mt-0.5 size-[18px] shrink-0" />
@@ -95,7 +95,7 @@ export function Notice({ tone = "info", icon: Icon = CircleAlert, children, acti
 
 /** Nút chính, nút phụ, nút nguy hiểm: cùng kính nhuộm màu của kit, không kéo giãn khi cuộn. */
 export function Button({ kind = "primary", size = "lg", className = "", ...rest }: { kind?: "primary" | "soft" | "danger" } & GlassButtonProps) {
-  const look = { primary: "bg-accent text-on-accent", soft: "bg-raised text-ink", danger: "bg-danger-soft text-danger" }[kind];
+  const look = { primary: "bg-fill text-on-fill", soft: "bg-raised text-ink", danger: "bg-danger-soft text-danger" }[kind];
   return <GlassButton material="tinted" pull={false} size={size} iconPosition="start" className={`${look} ${className}`} {...rest} />;
 }
 export function IconButton({ icon: Icon, label, className = "", ...rest }: { icon: LucideIcon; label: string } & Omit<GlassButtonProps, "icon" | "children">) {

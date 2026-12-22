@@ -91,7 +91,7 @@ function DailyClose() {
               <MoneyField label="Chi chưa ghi" value={r.entry.expense} onChange={(expense) => patch(r.id, { expense })} error={r.expenseError} />
             </div>
             {r.inferred !== null && (
-              <p aria-live="polite" className={`flex items-center justify-between gap-3 rounded-[14px] px-3.5 py-2.5 text-[14px] font-medium ${r.inferred < 0 ? "bg-danger-soft text-danger" : "bg-accent-soft text-on-accent-soft"}`}>
+              <p aria-live="polite" className={`flex items-center justify-between gap-3 rounded-[14px] px-3.5 py-2.5 text-[14px] font-medium ${r.inferred < 0 ? "bg-danger-soft text-danger" : "bg-raised text-ink"}`}>
                 <span className="flex items-center gap-2">
                   {r.inferred < 0 && <TriangleAlert aria-hidden className="size-4 shrink-0" />}
                   {r.inferred < 0 ? "Chênh lệch giảm chưa giải thích" : "Doanh thu suy ra"}

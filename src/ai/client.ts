@@ -81,7 +81,7 @@ async function call(kind: "parse-transaction" | "receipt" | "insights", payload:
       throw invalid();
     }
   }
-  if (!hasProxy) throw new AiError("Chưa có kết nối AI. Thêm key Gemini của bạn trong Cài đặt.");
+  if (!hasProxy) throw new AiError("Chưa có kết nối AI. Thêm key Gemini của bạn để dùng.");
   const reply = await guarded(signal, async (s) => {
     const token = await accessToken();
     return web(`${PROXY}/api/ai/${kind}`, { method: "POST", headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(payload), signal: s });
@@ -90,7 +90,7 @@ async function call(kind: "parse-transaction" | "receipt" | "insights", payload:
   try {
     data = JSON.parse(reply.body);
   } catch {
-    throw new AiError("Chưa có máy chủ AI ở địa chỉ này. Thêm key Gemini của bạn trong Cài đặt.");
+    throw new AiError("Chưa có kết nối AI. Thêm key Gemini của bạn để dùng.");
   }
   if (reply.status !== 200) throw new AiError(typeof data.error === "string" ? data.error : "AI tạm thời không khả dụng. Dữ liệu của bạn không bị ảnh hưởng.");
   if (kind === "insights") {

@@ -4,6 +4,7 @@ import { GlassToaster } from "@/components/liquid-glass/glass-toast";
 import { openAccountForm } from "./screens/Accounts";
 import { Home } from "./screens/Home";
 import { More } from "./screens/More";
+import { openScan } from "./screens/Scan";
 import { openTransactionForm } from "./screens/TransactionForm";
 import { Transactions, Trash } from "./screens/Transactions";
 import { DataProvider, useData } from "./ui/data";
@@ -44,14 +45,12 @@ function Shell() {
   const Current = routes[path] ?? Home;
   usePwaUpdate();
 
-  const add = (type?: "expense" | "income") => {
-    if (!activeAccounts.length) {
-      notifyInfo("Tạo ví trước đã", { description: "Mỗi khoản thu chi cần nằm trong một ví." });
-      openAccountForm();
-      return;
-    }
-    openTransactionForm({ preset: type && { type } });
+  const withAccount = (open: () => void) => {
+    if (activeAccounts.length) return open();
+    notifyInfo("Tạo ví trước đã", { description: "Mỗi khoản thu chi cần nằm trong một ví." });
+    openAccountForm();
   };
+  const add = (type?: "expense" | "income") => withAccount(() => openTransactionForm({ preset: type && { type } }));
 
   // Lối tắt ?add=expense|income: mở form đúng một lần rồi dọn địa chỉ.
   const linked = useRef(false);
@@ -78,7 +77,7 @@ function Shell() {
       <Suspense fallback={<div className="min-h-dvh" />}>
         <Current key={path} />
       </Suspense>
-      <Dock onAdd={() => add()} />
+      <Dock onAdd={() => add()} onScan={() => withAccount(() => openScan((preset) => openTransactionForm({ preset })))} />
       <SheetHost />
     </>
   );

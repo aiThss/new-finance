@@ -7,7 +7,7 @@ import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
     private static final String BACKGROUND = "windowBackground";
-    private int background = 0xff0b0f0e;
+    private int background = 0xff101010;
 
     @Override
     public void onCreate(Bundle savedInstanceState) {

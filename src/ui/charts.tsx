@@ -186,11 +186,11 @@ export function BalanceChart({ data }: { data: { month: MonthKey; balance: numbe
             <>
               <path
                 d={`M${x(0)},${y(0)}${data.map((d, i) => `L${x(i)},${y(d.balance)}`).join("")}L${x(data.length - 1)},${y(0)}Z`}
-                fill="var(--series-income)"
+                fill="var(--series-balance)"
                 opacity={0.1}
               />
-              <polyline points={data.map((d, i) => `${x(i)},${y(d.balance)}`).join(" ")} fill="none" stroke="var(--series-income)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-              <circle cx={x(selected)} cy={y(now.balance)} r={5} fill="var(--series-income)" stroke="var(--surface)" strokeWidth={2} />
+              <polyline points={data.map((d, i) => `${x(i)},${y(d.balance)}`).join(" ")} fill="none" stroke="var(--series-balance)" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+              <circle cx={x(selected)} cy={y(now.balance)} r={5} fill="var(--series-balance)" stroke="var(--surface)" strokeWidth={2} />
             </>
           )}
         </MonthPlot>

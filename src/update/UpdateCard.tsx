@@ -25,7 +25,7 @@ function Progress() {
   if (!["starting", "downloading", "paused"].includes(phase)) return null;
   return (
     <div role="progressbar" aria-label="Tiến độ tải" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent === undefined ? undefined : Math.round(percent)} className="h-2 overflow-hidden rounded-full bg-raised">
-      <div className={`h-full rounded-full bg-accent transition-[width] duration-500 ${percent === undefined ? "w-1/4 animate-pulse" : ""}`} style={percent === undefined ? undefined : { width: `${percent}%` }} />
+      <div className={`h-full rounded-full bg-fill transition-[width] duration-500 ${percent === undefined ? "w-1/4 animate-pulse" : ""}`} style={percent === undefined ? undefined : { width: `${percent}%` }} />
     </div>
   );
 }

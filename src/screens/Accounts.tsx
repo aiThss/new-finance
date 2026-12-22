@@ -43,8 +43,8 @@ export function Accounts() {
       {list.length > 0 ? (
         <RowGroup>
           {list.map((a, i) => (
-            <div key={a.id} className="flex items-center gap-1 pr-2">
-              <button type="button" onClick={() => openAccountForm(a)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3.5 text-left transition-colors active:bg-raised">
+            <div key={a.id} className="flex items-center pr-1">
+              <button type="button" onClick={() => openAccountForm(a)} className="flex min-w-0 flex-1 items-center gap-3 py-3.5 pr-1 pl-4 text-left transition-colors active:bg-raised">
                 <AccountTile type={a.type} />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate font-medium">{a.name}</span>
