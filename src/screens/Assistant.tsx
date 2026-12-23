@@ -60,7 +60,8 @@ export function Assistant() {
       <GlassTabs
         aria-label="Chế độ"
         size="lg"
-        className="flex w-full *:flex-1 min-[720px]:w-100"
+        // Ba nhãn dài: chia chỗ trống theo độ dài chữ, máy để chữ to thì xuống dòng chứ không tràn khung.
+        className="flex w-full min-[720px]:w-100 [&>[role=radio]]:flex-auto [&>[role=radio]]:px-1 [&>[role=radio]]:text-center [&>[role=radio]]:leading-none [&>[role=radio]]:whitespace-normal"
         value={mode}
         onValueChange={setMode}
         options={[
