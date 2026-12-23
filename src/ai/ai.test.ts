@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildInteraction, readInteraction } from "../../shared/ai-contract.mjs";
+import { buildGenerateRequest, buildGenerationConfig, parseAvailableModels, readGenerateResponse, resolveModelChain } from "../../shared/ai-contract.mjs";
 import { planImage } from "./image";
 import { confidenceLevel, matchByName } from "./match";
 
@@ -41,13 +41,63 @@ describe("tiền xử lý ảnh", () => {
 describe("hợp đồng AI", () => {
   const flow = { income: 1, expense: 2, net: -1 };
   const summary = { month: "2026-12", current: flow, previous: flow, categories: [], budgets: [] };
+  const draft = { type: "expense", amountMinor: 55000, title: "Phở", suggestedCategory: "Ăn uống", suggestedAccount: "MoMo", occurredAt: "2026-12-22T12:00:00+07:00", confidence: 0.9 };
+
   it("không gửi được trường ngoài danh sách", () => {
-    expect(() => buildInteraction("insights", { question: "?", summary: { ...summary, id: "x" } })).toThrow();
-    expect(buildInteraction("insights", { question: "Sao?", summary })).toMatchObject({ store: false });
+    expect(() => buildGenerateRequest("insights", { question: "?", summary: { ...summary, id: "x" } })).toThrow();
+    expect(buildGenerateRequest("insights", { question: "Sao?", summary }, "gemini-4-hydrogen")).toMatchObject({
+      contents: [{ role: "user" }],
+      generationConfig: { maxOutputTokens: 8192, thinkingConfig: { thinkingLevel: "low" } },
+    });
   });
-  it("chỉ đọc phần trả lời cuối của model", () => {
-    const response = { status: "completed", steps: [{ type: "thought", content: [{ type: "text", text: "nghĩ" }] }, { type: "model_output", content: [{ type: "text", text: "Ổn." }] }] };
-    expect(readInteraction("insights", response)).toEqual({ text: "Ổn." });
-    expect(() => readInteraction("insights", { ...response, status: "incomplete" })).toThrow();
+  it("chọn đúng thinkingConfig theo dòng model (chuẩn check-in-love)", () => {
+    const h4 = buildGenerationConfig("gemini-4-hydrogen", "parse-transaction");
+    expect(h4.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(h4.temperature).toBeUndefined();
+    expect(h4.maxOutputTokens).toBe(8192);
+    expect(buildGenerationConfig("gemini-helium", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-3.6-flash", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-3.5-flash-lite", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-3.1-flash-lite", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-3.8-flash", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(buildGenerationConfig("gemini-2.5-flash", "parse-transaction").thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(buildGenerationConfig("gemini-4-hydrogen", "parse-transaction", false).thinkingConfig).toBeUndefined();
+  });
+  it("chỉ đọc phần trả lời thật, bỏ part.thought và bóc markdown json", () => {
+    const response = {
+      candidates: [
+        {
+          finishReason: "STOP",
+          content: {
+            parts: [
+              { thought: true, text: "đang suy nghĩ..." },
+              { text: "Ổn." },
+            ],
+          },
+        },
+      ],
+    };
+    expect(readGenerateResponse("insights", response)).toEqual({ text: "Ổn." });
+    expect(() => readGenerateResponse("insights", { candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "Cắt cụt" }] } }] })).toThrow();
+    expect(() => readGenerateResponse("insights", { promptFeedback: { blockReason: "SAFETY" } })).toThrow();
+    const fenced = { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "```json\n" + JSON.stringify(draft) + "\n```" }] } }] };
+    expect(readGenerateResponse("parse-transaction", fenced)).toEqual({ draft });
+  });
+  it("lọc danh sách model từ /v1beta/models và gom chuỗi fallback không trùng", () => {
+    expect(
+      parseAvailableModels({
+        models: [
+          { name: "models/gemini-4-hydrogen", supportedGenerationMethods: ["generateContent"] },
+          { name: "models/gemini-embedding-2", supportedGenerationMethods: ["embedContent"] },
+          { name: "models/gemma-4-31b-it", supportedGenerationMethods: ["generateContent"] },
+        ],
+      }),
+    ).toEqual(["gemini-4-hydrogen", "gemma-4-31b-it"]);
+    expect(resolveModelChain("gemini-4-hydrogen", "gemini-3.5-flash-lite")).toEqual(["gemini-4-hydrogen", "gemini-3.5-flash-lite"]);
+    expect(resolveModelChain("gemini-4-hydrogen, gemini-3.6-flash", "gemini-3.6-flash, gemini-3.5-flash-lite")).toEqual([
+      "gemini-4-hydrogen",
+      "gemini-3.6-flash",
+      "gemini-3.5-flash-lite",
+    ]);
   });
 });

@@ -1,11 +1,25 @@
-import { buildInteraction, draftSchema, MODELS, readInteraction, requestSchemas, type AiDraft, type AiKind, type AiPayload, type InsightsPayload, type ParsePayload, type ReceiptPayload } from "../../shared/ai-contract.mjs";
+import {
+  buildGenerateRequest,
+  buildPingRequest,
+  draftSchema,
+  geminiGenerateUrl,
+  isThinkingConfigError,
+  MODELS,
+  readGenerateResponse,
+  requestSchemas,
+  type AiDraft,
+  type AiKind,
+  type AiPayload,
+  type InsightsPayload,
+  type ParsePayload,
+  type ReceiptPayload,
+} from "../../shared/ai-contract.mjs";
 import { AiChainError, AiFailure, describeFailure, failureFromResponse, runChain, TOTAL_MS } from "../../shared/ai-errors.mjs";
 import { isAndroid } from "../lib/platform";
 import { accessToken, savedKeys, secureAi, webKey } from "./keys";
 
 /** Máy chủ tự giới hạn ở TOTAL_MS; chờ thêm một chút để nhận được lời giải thích của nó. */
 const PROXY_TIMEOUT_MS = TOTAL_MS + 5_000;
-const GOOGLE = "https://generativelanguage.googleapis.com/v1beta";
 const PROXY = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/+$/, "");
 
 /** `message`: nguyên nhân và cách xử lý. `detail`: dòng kỹ thuật để tra hoặc chụp gửi đi. */
@@ -59,8 +73,8 @@ const web = async (url: string, init: RequestInit): Promise<Reply> => {
   const response = await fetch(url, { ...init, cache: "no-store", credentials: "omit", redirect: "error" });
   return { status: response.status, body: await response.text() };
 };
-/** Gọi Google bằng key cá nhân. Trên APK, phần native tự gắn key và chỉ gọi đúng một địa chỉ cố định. */
-function google(body: string, signal: AbortSignal): Promise<Reply> {
+/** Gọi Google bằng key cá nhân qua chuẩn `:generateContent`. Trên APK, phần native tự gắn key và chỉ gọi đúng host Google cố định. */
+function google(model: string, body: string, signal: AbortSignal): Promise<Reply> {
   if (isAndroid) {
     const id = crypto.randomUUID();
     return new Promise((resolve, reject) => {
@@ -69,20 +83,37 @@ function google(body: string, signal: AbortSignal): Promise<Reply> {
         reject(new Error("aborted"));
       };
       signal.addEventListener("abort", stop, { once: true });
-      secureAi.request({ id, body }).then(resolve, reject);
+      secureAi.request({ id, model, body }).then(resolve, reject);
     });
   }
-  return web(`${GOOGLE}/interactions`, { method: "POST", headers: { "x-goog-api-key": webKey(), "content-type": "application/json" }, body, signal });
+  return web(geminiGenerateUrl(model), {
+    method: "POST",
+    headers: { "x-goog-api-key": webKey(), "content-type": "application/json" },
+    body,
+    signal,
+  });
 }
 
 /** Một lần gọi một model. Ném AiFailure nếu Google từ chối. */
-async function ask(request: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
-  const reply = await google(JSON.stringify(request), signal);
+async function ask(model: string, request: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  const reply = await google(model, JSON.stringify(request), signal);
   if (reply.status !== 200) throw failureFromResponse(reply.status, reply.body);
   try {
     return JSON.parse(reply.body);
   } catch {
     throw new AiFailure("unreadable", { status: 200, code: "not_json", retry: true });
+  }
+}
+
+/** Nếu model từ chối thinkingConfig (HTTP 400), tự thử lại 1 lần không kèm thinkingConfig (giống check-in-love). */
+async function askWithThinkingFallback(model: string, makeRequest: (includeThinking: boolean) => Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
+  try {
+    return await ask(model, makeRequest(true), signal);
+  } catch (error) {
+    if (!signal.aborted && isThinkingConfigError(error)) {
+      return ask(model, makeRequest(false), signal);
+    }
+    throw error;
   }
 }
 
@@ -93,7 +124,17 @@ async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Pro
   if (savedKeys().geminiKey) {
     const checked = requestSchemas[kind].safeParse(payload);
     if (!checked.success) throw new AiError("Nội dung gửi không hợp lệ hoặc quá lớn.", `Trường: ${checked.error.issues[0]?.path.join(".")}`);
-    return guarded(signal, TOTAL_MS, (s) => runChain(MODELS, async (model, own) => readInteraction(kind, await ask(buildInteraction(kind, payload, model), own)), { signal: s }));
+    return guarded(signal, TOTAL_MS, (s) =>
+      runChain(
+        MODELS,
+        async (model, own) =>
+          readGenerateResponse(
+            kind,
+            await askWithThinkingFallback(model, (includeThinking) => buildGenerateRequest(kind, payload, model, { includeThinking }), own),
+          ),
+        { signal: s },
+      ),
+    );
   }
   if (!hasProxy) throw new AiError(NO_CONNECTION);
   const reply = await guarded(signal, PROXY_TIMEOUT_MS, async (s) => {
@@ -131,9 +172,13 @@ export const testPersonalKey = () =>
   guarded(undefined, TOTAL_MS, (signal) =>
     Promise.all(
       MODELS.map(async (model): Promise<ModelCheck> => {
-        const ping = { model, input: "Trả lời đúng một chữ: OK", store: false, generation_config: { thinking_level: "low", max_output_tokens: 1024 } };
         try {
-          await runChain([model], (_, own) => ask(ping, own), { signal });
+          await runChain(
+            [model],
+            async (m, own) =>
+              readGenerateResponse("ping", await askWithThinkingFallback(m, (includeThinking) => buildPingRequest(m, { includeThinking }), own)),
+            { signal },
+          );
           return { model, ok: true, message: "Dùng được", detail: "" };
         } catch (error) {
           if (!(error instanceof AiChainError)) throw error;

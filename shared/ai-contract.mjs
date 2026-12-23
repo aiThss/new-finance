@@ -1,15 +1,57 @@
 /**
  * Hợp đồng AI dùng chung cho máy chủ proxy và chế độ key cá nhân trên thiết bị:
- * cùng một lời nhắc, cùng một schema kiểm tra, nên hai đường cho ra kết quả như nhau.
+ * gọi trực tiếp chuẩn Gemini REST `v1beta/models/{model}:generateContent`, cùng lời nhắc,
+ * cùng cấu hình thinking theo từng dòng model và cùng schema kiểm tra.
  */
 import { z } from "zod";
 import { AiFailure, safeCode, scrub } from "./ai-errors.mjs";
 
-/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt hoặc quá tải thì model sau vẫn chạy. */
-export const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+export const DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com";
+
+/**
+ * Chuỗi model ưu tiên từ trái sang phải (tham khảo cấu hình đã kiểm chứng thực tế từ check-in-love):
+ * mỗi model có hạn mức riêng nên model trước hết lượt hoặc quá tải thì model sau vẫn chạy.
+ */
+export const MODELS = [
+  "gemini-4-hydrogen",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+];
 /** ~4 MB base64. */
 export const MAX_IMAGE_BASE64 = 4 * 1024 * 1024;
 export const AI_KINDS = ["parse-transaction", "receipt", "insights"];
+
+const MODEL_NAME_RE = /^[a-zA-Z0-9._-]{1,80}$/;
+
+export const isValidModelName = (model) => typeof model === "string" && MODEL_NAME_RE.test(model) && !model.includes("..");
+
+export const normalizeBaseUrl = (baseUrl) => (baseUrl || DEFAULT_GEMINI_BASE_URL).trim().replace(/\/+$/, "") || DEFAULT_GEMINI_BASE_URL;
+
+export function geminiGenerateUrl(model, baseUrl = DEFAULT_GEMINI_BASE_URL) {
+  if (!isValidModelName(model)) throw new AiFailure("model", { code: "invalid_model_name" });
+  return `${normalizeBaseUrl(baseUrl)}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+}
+
+export const geminiModelsUrl = (baseUrl = DEFAULT_GEMINI_BASE_URL) => `${normalizeBaseUrl(baseUrl)}/v1beta/models?pageSize=100`;
+
+/** Gom chuỗi model từ GEMINI_MODEL và GEMINI_FALLBACK_MODEL (hỗ trợ cả danh sách phẩy và kiểu 2 biến như check-in-love). */
+export function resolveModelChain(primaryEnv, fallbackEnv) {
+  const split = (raw) =>
+    String(raw ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const seen = new Set();
+  const custom = [...split(primaryEnv), ...split(fallbackEnv)].filter((m) => !seen.has(m) && seen.add(m));
+  return custom.length ? custom : MODELS;
+}
+
+/** Nhận diện lỗi HTTP 400 do model từ chối thinkingConfig/thinkingLevel/thinkingBudget để tự thử lại không kèm thinkingConfig. */
+export function isThinkingConfigError(error) {
+  if (!error || error.status !== 400) return false;
+  return /thinking[\s_-]*(?:config|level|budget)/i.test(`${error.code ?? ""} ${error.info ?? ""}`);
+}
 
 const iso = z.iso.datetime({ offset: true });
 
@@ -89,55 +131,143 @@ const RECEIPT_RULES = [
 const INSIGHT_RULES =
   "Trả lời ngắn gọn bằng tiếng Việt về thu chi cá nhân. Chỉ diễn giải các số liệu đã được cung cấp; không suy đoán giao dịch cụ thể, không tư vấn đầu tư. Nếu số liệu không đủ để trả lời, nói rõ là không đủ. Viết văn bản thường, không dùng markdown. Số tiền viết kiểu 1.200.000 ₫.";
 
-export function buildInteraction(kind, payload, model = MODELS[0]) {
+/**
+ * Cấu hình generationConfig chuẩn theo từng dòng model (kinh nghiệm thực tế từ check-in-love):
+ * - Gemini 4 (vd: gemini-4-hydrogen): bỏ temperature/topP, không hỗ trợ 'minimal' -> dùng 'low' + maxOutputTokens 8192.
+ * - Gemini Helium: bỏ temperature/topP, hỗ trợ 'minimal' (nhanh) và 'low', maxOutputTokens 8192.
+ * - Gemini 3.x Flash-Lite & 3.6 Flash: dùng thinkingLevel 'minimal' để tránh timeout.
+ * - Gemini 3.x khác: dùng thinkingLevel 'low'.
+ * - Gemini 2.5 (nếu người dùng tự cấu hình): thinkingBudget 0.
+ */
+export function buildGenerationConfig(model, kind = "parse-transaction", includeThinking = true) {
+  const isJson = kind === "parse-transaction" || kind === "receipt";
+  const jsonFields = isJson ? { responseMimeType: "application/json", responseJsonSchema: draftJsonSchema } : {};
+  const isPing = kind === "ping";
+
+  if (/^gemini-4/i.test(model)) {
+    return {
+      maxOutputTokens: isPing ? 2048 : 8192,
+      ...(includeThinking ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+      ...jsonFields,
+    };
+  }
+
+  if (/^gemini-helium/i.test(model)) {
+    return {
+      maxOutputTokens: isPing ? 1024 : 8192,
+      ...(includeThinking ? { thinkingConfig: { thinkingLevel: kind === "receipt" ? "low" : "minimal" } } : {}),
+      ...jsonFields,
+    };
+  }
+
+  const cfg = {
+    temperature: isJson ? 0.1 : 0.4,
+    maxOutputTokens: isPing ? 512 : 4096,
+    ...jsonFields,
+  };
+  if (!includeThinking) return cfg;
+  if (/^gemini-3.*lite/i.test(model) || /^gemini-3\.6-flash/i.test(model)) {
+    cfg.thinkingConfig = { thinkingLevel: "minimal" };
+  } else if (/^gemini-3/i.test(model)) {
+    cfg.thinkingConfig = { thinkingLevel: "low" };
+  } else if (/^gemini-2\.5/i.test(model)) {
+    cfg.thinkingConfig = { thinkingBudget: 0 };
+  }
+  return cfg;
+}
+
+export function buildGenerateRequest(kind, payload, model = MODELS[0], { includeThinking = true } = {}) {
   const input = requestSchemas[kind].parse(payload);
   const { image, mimeType, ...rest } = input;
   const text = JSON.stringify(rest);
+  const parts = kind === "receipt" ? [{ inlineData: { mimeType, data: image } }, { text }] : [{ text }];
   return {
-    model,
-    store: false,
-    input: kind === "receipt" ? [{ type: "text", text }, { type: "image", data: image, mime_type: mimeType }] : text,
-    system_instruction: kind === "insights" ? INSIGHT_RULES : kind === "receipt" ? `${ENTRY_RULES}\n${RECEIPT_RULES}` : ENTRY_RULES,
-    // Mức trần gồm cả phần suy nghĩ và cắt cứng: đặt thấp thì model suy nghĩ nhiều trả về dở dang.
-    generation_config: { thinking_level: kind === "parse-transaction" ? "low" : "medium", max_output_tokens: 8192 },
-    ...(kind === "insights" ? {} : { response_format: { type: "text", mime_type: "application/json", schema: draftJsonSchema } }),
+    systemInstruction: {
+      parts: [{ text: kind === "insights" ? INSIGHT_RULES : kind === "receipt" ? `${ENTRY_RULES}\n${RECEIPT_RULES}` : ENTRY_RULES }],
+    },
+    contents: [{ role: "user", parts }],
+    generationConfig: buildGenerationConfig(model, kind, includeThinking),
   };
 }
 
-const responseSchema = z.object({
-  status: z.string(),
-  steps: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })).default([]),
-  errors: z.array(z.object({ code: z.string().optional(), message: z.string().optional() })).nullish(),
+export function buildPingRequest(model = MODELS[0], { includeThinking = true } = {}) {
+  return {
+    contents: [{ role: "user", parts: [{ text: "Trả lời đúng một chữ: OK" }] }],
+    generationConfig: buildGenerationConfig(model, "ping", includeThinking),
+  };
+}
+
+const partSchema = z.object({
+  text: z.string().optional(),
+  thought: z.boolean().optional(),
 });
-/** Mã Google dùng khi từ chối sinh nội dung: đổi model cũng không nên gửi lại. */
-const BLOCKED = new Set(["safety", "recitation", "language", "prohibited_content", "spii", "blocklist", "content_blocked"]);
+const generateResponseSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        content: z.object({ parts: z.array(partSchema).optional() }).optional(),
+        finishReason: z.string().optional(),
+      }),
+    )
+    .optional(),
+  promptFeedback: z.object({ blockReason: z.string().optional(), blockReasonMessage: z.string().optional() }).optional(),
+});
+
+/** Lý do Google chặn nội dung: đổi model cũng không nên gửi lại. */
+const BLOCKED_REASONS = new Set([
+  "SAFETY",
+  "RECITATION",
+  "LANGUAGE",
+  "PROHIBITED_CONTENT",
+  "SPII",
+  "BLOCKLIST",
+  "IMAGE_SAFETY",
+  "IMAGE_PROHIBITED_CONTENT",
+  "OTHER",
+]);
 /** Phản hồi HTTP 200 nhưng không dùng được. `retry`: lỗi của model, không phải của ảnh hay câu gõ. */
 const unusable = (kind, code, retry = false, info = "") => new AiFailure(kind, { status: 200, code: safeCode(code), info, retry });
 
-/** Đọc phản hồi của model và kiểm tra nghiêm ngặt. Ném AiFailure nói rõ hỏng ở đâu. */
-export function readInteraction(kind, response) {
-  const parsed = responseSchema.safeParse(response);
+/** Bóc vỏ ```json ... ``` nếu model lỡ bọc markdown quanh JSON. */
+function unwrapJsonText(text) {
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  return fenced ? fenced[1].trim() : text;
+}
+
+/** Đọc phản hồi `generateContent` và kiểm tra nghiêm ngặt. Ném AiFailure nói rõ hỏng ở đâu. */
+export function readGenerateResponse(kind, response) {
+  const parsed = generateResponseSchema.safeParse(response);
   if (!parsed.success) throw unusable("unreadable", "bad_shape", true);
-  const { status, steps, errors } = parsed.data;
-  if (status !== "completed") {
-    const code = errors?.[0]?.code ?? status;
-    const info = scrub(errors?.[0]?.message);
-    if (BLOCKED.has(code)) throw unusable("blocked", code, false, info);
-    throw unusable(status === "incomplete" ? "incomplete" : "google", code, true, info);
+  const { candidates, promptFeedback } = parsed.data;
+  if (promptFeedback?.blockReason) {
+    throw unusable("blocked", promptFeedback.blockReason, false, scrub(promptFeedback.blockReasonMessage));
   }
-  const text = steps
-    .filter((s) => s.type === "model_output")
-    .flatMap((s) => s.content ?? [])
-    .filter((c) => c.type === "text")
-    .map((c) => c.text ?? "")
+  const candidate = candidates?.[0];
+  if (!candidate) throw unusable("unreadable", "empty_output", true);
+  const finishReason = candidate.finishReason ?? "";
+  if (finishReason && finishReason !== "STOP" && finishReason !== "MAX_TOKENS") {
+    if (BLOCKED_REASONS.has(finishReason)) throw unusable("blocked", finishReason, false);
+    throw unusable("google", finishReason, true);
+  }
+  const text = (candidate.content?.parts ?? [])
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text)
     .join("")
     .trim();
-  if (!text || text.length > 20_000) throw unusable("unreadable", text ? "too_long" : "empty_output", true);
-  if (kind === "insights") return { text };
+  if (!text) {
+    if (finishReason === "MAX_TOKENS") throw unusable("incomplete", "MAX_TOKENS", true);
+    throw unusable("unreadable", "empty_output", true);
+  }
+  if (text.length > 20_000) throw unusable("unreadable", "too_long", true);
+  if (kind === "insights" || kind === "ping") {
+    if (finishReason === "MAX_TOKENS") throw unusable("incomplete", "MAX_TOKENS", true);
+    return { text };
+  }
   let json;
   try {
-    json = JSON.parse(text);
+    json = JSON.parse(unwrapJsonText(text));
   } catch {
+    if (finishReason === "MAX_TOKENS") throw unusable("incomplete", "MAX_TOKENS", true);
     throw unusable("unreadable", "not_json", true);
   }
   const draft = draftSchema.safeParse(json);
@@ -145,4 +275,14 @@ export function readInteraction(kind, response) {
   const [issue] = draft.error.issues;
   const field = String(issue?.path[0] ?? issue?.keys?.[0] ?? "");
   throw unusable(field === "amountMinor" ? "noAmount" : "draft", field);
+}
+
+/** Lọc danh sách model trả về từ `GET /v1beta/models?pageSize=100` (giống check-in-love). */
+export function parseAvailableModels(response) {
+  const list = Array.isArray(response?.models) ? response.models : [];
+  return list
+    .filter((m) => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+    .map((m) => String(m?.name ?? "").replace(/^models\//, ""))
+    .filter((name) => /^(gemini|gemma)-/i.test(name))
+    .slice(0, 100);
 }

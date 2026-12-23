@@ -37,7 +37,7 @@ public class SecureAiPlugin extends Plugin {
     private static final String ALIAS = "tui-nho-secrets-v1";
     private static final String GEMINI = "geminiKey";
     private static final String TOKEN = "accessToken";
-    private static final String ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+    private static final String BASE_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/";
     private static final int MAX_REQUEST = 6_000_000;
     private static final int MAX_RESPONSE = 1_000_000;
 
@@ -130,8 +130,9 @@ public class SecureAiPlugin extends Plugin {
     @PluginMethod
     public void request(PluginCall call) {
         String id = call.getString("id", "");
+        String model = call.getString("model", "");
         String body = call.getString("body");
-        if (id.isEmpty() || body == null || body.length() > MAX_REQUEST) {
+        if (id.isEmpty() || !model.matches("[a-zA-Z0-9._-]{1,80}") || model.contains("..") || body == null || body.length() > MAX_REQUEST) {
             call.reject("Yêu cầu không hợp lệ.");
             return;
         }
@@ -143,7 +144,7 @@ public class SecureAiPlugin extends Plugin {
                     call.resolve(new JSObject().put("status", 401).put("body", ""));
                     return;
                 }
-                connection = (HttpsURLConnection) new URL(ENDPOINT).openConnection();
+                connection = (HttpsURLConnection) new URL(BASE_ENDPOINT + model + ":generateContent").openConnection();
                 running.put(id, connection);
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(10_000);

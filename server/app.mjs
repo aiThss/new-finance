@@ -3,16 +3,41 @@ import { resolve } from "node:path";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
-import { AI_KINDS, MODELS, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
-import { AiFailure, ATTEMPT_MS, TOTAL_MS, attemptLine, describeFailure, failureFromResponse, runChain } from "../shared/ai-errors.mjs";
+import {
+  AI_KINDS,
+  DEFAULT_GEMINI_BASE_URL,
+  buildGenerateRequest,
+  buildPingRequest,
+  geminiGenerateUrl,
+  geminiModelsUrl,
+  isThinkingConfigError,
+  normalizeBaseUrl,
+  parseAvailableModels,
+  readGenerateResponse,
+  requestSchemas,
+  resolveModelChain,
+} from "../shared/ai-contract.mjs";
+import { AiChainError, AiFailure, ATTEMPT_MS, TOTAL_MS, attemptLine, describeFailure, failureFromResponse, runChain } from "../shared/ai-errors.mjs";
 
-const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
+function buildGeminiHeaders(apiKey, { baseUrl, proxySecret } = {}) {
+  const headers = { "content-type": "application/json", "x-goog-api-key": apiKey };
+  const effectiveBase = normalizeBaseUrl(baseUrl);
+  if (proxySecret && effectiveBase !== DEFAULT_GEMINI_BASE_URL) {
+    headers["x-proxy-secret"] = proxySecret;
+  }
+  return headers;
+}
 
-/** Gọi model. Từ thân lỗi của Google chỉ giữ mã và một câu giải thích đã lọc. */
-async function callModel(body, { apiKey, signal }) {
-  const response = await fetch(ENDPOINT, {
+const isProxyRetryable = (error) => {
+  if (!(error instanceof AiFailure)) return true;
+  return error.status === 0 || error.status === 403 || error.status === 502 || error.status === 504;
+};
+
+/** Gọi một lần tới endpoint generateContent. Từ thân lỗi của Google chỉ giữ mã và một câu giải thích đã lọc. */
+async function callGenerateOnce(model, body, { apiKey, baseUrl, proxySecret, signal, fetcher = fetch }) {
+  const response = await fetcher(geminiGenerateUrl(model, baseUrl), {
     method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+    headers: buildGeminiHeaders(apiKey, { baseUrl, proxySecret }),
     body: JSON.stringify(body),
     redirect: "error",
     signal,
@@ -26,15 +51,73 @@ async function callModel(body, { apiKey, signal }) {
   }
 }
 
+/** Gọi model qua proxy (nếu cấu hình); nếu proxy gặp lỗi 502/504/403 hoặc rớt mạng thì tự lùi sang Google trực tiếp (giống check-in-love). */
+async function callModel(model, body, { apiKey, baseUrl = DEFAULT_GEMINI_BASE_URL, proxySecret = "", signal, log, fetcher = fetch } = {}) {
+  const cleanBase = normalizeBaseUrl(baseUrl);
+  try {
+    return await callGenerateOnce(model, body, { apiKey, baseUrl: cleanBase, proxySecret, signal, fetcher });
+  } catch (error) {
+    if (signal?.aborted || cleanBase === DEFAULT_GEMINI_BASE_URL || !isProxyRetryable(error)) throw error;
+    log?.(`[ai] proxy ${cleanBase} lỗi (${error?.status || "network"}) cho ${model}, thử trực tiếp Google`);
+    return callGenerateOnce(model, body, { apiKey, baseUrl: DEFAULT_GEMINI_BASE_URL, signal, fetcher });
+  }
+}
+
+async function fetchAvailableModels({ apiKey, baseUrl = DEFAULT_GEMINI_BASE_URL, proxySecret = "", signal, fetcher = fetch }) {
+  const cleanBase = normalizeBaseUrl(baseUrl);
+  const tryFetch = async (targetBase, secret) => {
+    const res = await fetcher(geminiModelsUrl(targetBase), {
+      method: "GET",
+      headers: buildGeminiHeaders(apiKey, { baseUrl: targetBase, proxySecret: secret }),
+      redirect: "error",
+      signal,
+    });
+    if (!res.ok) return null;
+    return parseAvailableModels(await res.json());
+  };
+  try {
+    const viaPrimary = await tryFetch(cleanBase, proxySecret);
+    if (viaPrimary) return viaPrimary;
+    if (cleanBase !== DEFAULT_GEMINI_BASE_URL) {
+      return (await tryFetch(DEFAULT_GEMINI_BASE_URL, "")) ?? [];
+    }
+    return [];
+  } catch {
+    if (cleanBase !== DEFAULT_GEMINI_BASE_URL && !signal?.aborted) {
+      try {
+        return (await tryFetch(DEFAULT_GEMINI_BASE_URL, "")) ?? [];
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+}
+
 /** Mã HTTP trả cho app: giữ 429 và 504 để còn phân biệt được từ bên ngoài. */
 const httpStatus = (attempts) => (attempts.at(-1)?.kind === "slow" ? 504 : attempts.length && attempts.every((a) => a.kind === "quota") ? 429 : 502);
 
 const digest = (text) => createHash("sha256").update(text).digest();
 
-export function createApp({ env = process.env, generate = callModel, limits = {}, log = console.warn } = {}) {
+export function createApp({ env = process.env, generate = callModel, fetcher = fetch, limits = {}, log = console.warn } = {}) {
   const { perMinute = 10, perHour = 120, attemptMs = ATTEMPT_MS, totalMs = TOTAL_MS } = limits;
-  const custom = (env.GEMINI_MODEL ?? "").split(",").map((s) => s.trim()).filter(Boolean);
-  const models = custom.length ? custom : MODELS;
+  const models = resolveModelChain(env.GEMINI_MODEL, env.GEMINI_FALLBACK_MODEL);
+  const geminiBaseUrl = normalizeBaseUrl(env.GEMINI_API_BASE_URL);
+  const geminiProxySecret = (env.GEMINI_PROXY_SECRET ?? "").trim();
+
+  async function invokeWithThinkingFallback(model, makeBody, signal) {
+    const opts = { apiKey: env.GEMINI_API_KEY, baseUrl: geminiBaseUrl, proxySecret: geminiProxySecret, signal, log, fetcher };
+    try {
+      return await generate(model, makeBody(true), opts);
+    } catch (error) {
+      if (!signal.aborted && isThinkingConfigError(error)) {
+        log(`[ai] ${model} từ chối thinkingConfig, thử lại không kèm thinkingConfig`);
+        return generate(model, makeBody(false), opts);
+      }
+      throw error;
+    }
+  }
+
   const app = express();
   // Chỉ tin reverse proxy nội bộ; không tin X-Forwarded-For do người gọi tự đặt.
   app.set("trust proxy", env.TRUST_PROXY || "loopback, linklocal, uniquelocal");
@@ -89,6 +172,46 @@ export function createApp({ env = process.env, generate = callModel, limits = {}
   });
   app.use("/api/ai", express.json({ limit: "6mb" }));
 
+  app.post("/api/ai/health", async (_req, res) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), totalMs);
+    res.on("close", () => !res.writableEnded && controller.abort());
+    try {
+      const [tiers, availableModels] = await Promise.all([
+        Promise.all(
+          models.map(async (model, index) => {
+            const startedAt = Date.now();
+            try {
+              const out = await runChain(
+                [model],
+                async (m, signal) => readGenerateResponse("ping", await invokeWithThinkingFallback(m, (inc) => buildPingRequest(m, { includeThinking: inc }), signal)),
+                { signal: controller.signal, attemptMs },
+              );
+              return { tier: index + 1, model, ok: true, latencyMs: Date.now() - startedAt, sample: out.text.slice(0, 60) };
+            } catch (error) {
+              const attempts = error instanceof AiChainError ? error.attempts : [];
+              const { message, detail } = describeFailure(attempts, "server");
+              return { tier: index + 1, model, ok: false, latencyMs: Date.now() - startedAt, error: message, detail };
+            }
+          }),
+        ),
+        generate === callModel
+          ? fetchAvailableModels({ apiKey: env.GEMINI_API_KEY, baseUrl: geminiBaseUrl, proxySecret: geminiProxySecret, signal: controller.signal, fetcher })
+          : Promise.resolve([]),
+      ]);
+      if (res.destroyed) return undefined;
+      return res.json({
+        ok: tiers.some((t) => t.ok),
+        geminiBaseUrl,
+        models,
+        availableModels,
+        tiers,
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   for (const kind of AI_KINDS) {
     app.post(`/api/ai/${kind}`, async (req, res) => {
       const payload = requestSchemas[kind].safeParse(req.body);
@@ -99,7 +222,11 @@ export function createApp({ env = process.env, generate = callModel, limits = {}
       try {
         const result = await runChain(
           models,
-          async (model, signal) => readInteraction(kind, await generate(buildInteraction(kind, payload.data, model), { apiKey: env.GEMINI_API_KEY, signal })),
+          async (model, signal) =>
+            readGenerateResponse(
+              kind,
+              await invokeWithThinkingFallback(model, (includeThinking) => buildGenerateRequest(kind, payload.data, model, { includeThinking }), signal),
+            ),
           // Ghi cả lần thử hỏng mà model sau cứu được, để nhìn log là biết fallback có đang chạy.
           { signal: controller.signal, attemptMs, onFail: (attempt) => !res.destroyed && log(`[ai] ${kind} · ${attemptLine(attempt)}${attempt.info && ` · ${attempt.info}`}`) },
         );

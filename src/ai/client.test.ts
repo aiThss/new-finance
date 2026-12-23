@@ -1,19 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const CHAIN = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
+const CHAIN = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const flow = { income: 1, expense: 2, net: -1 };
 const payload = { question: "Sao?", summary: { month: "2026-12", current: flow, previous: flow, categories: [], budgets: [] } };
-const answer = JSON.stringify({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: "Ổn." }] }] });
-type Request = { id: string; path: string; body?: string; model?: string };
+const answer = JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Ổn." }] } }] });
+type Request = { id: string; model?: string; body?: string };
 
 type Fake = number | { status: number; body: string };
 
 /** Dựng client với key cá nhân giả; `reply` nhận số thứ tự lần gọi, trả mã trạng thái hoặc cả phản hồi. */
-async function setup(platform: "web" | "android", reply: (attempt: number) => Fake | Promise<Fake>) {
+async function setup(platform: "web" | "android", reply: (attempt: number, info: { model: string; body: Record<string, unknown> }) => Fake | Promise<Fake>) {
   const tried: string[] = [];
-  const answerTo = async (body: string) => {
-    tried.push((JSON.parse(body) as { model: string }).model);
-    const made = await reply(tried.length);
+  const answerTo = async (model: string, body: string) => {
+    tried.push(model);
+    const made = await reply(tried.length, { model, body: JSON.parse(body) as Record<string, unknown> });
     return typeof made === "number" ? { status: made, body: made === 200 ? answer : "" } : made;
   };
   const cancelled: string[] = [];
@@ -23,14 +23,16 @@ async function setup(platform: "web" | "android", reply: (attempt: number) => Fa
   vi.doMock("@capacitor/core", () => ({
     registerPlugin: () => ({
       status: async () => ({ geminiKey: true, accessToken: false }),
-      request: ({ body }: Request) => answerTo(body!),
+      request: ({ model, body }: Request) => answerTo(model!, body!),
       cancel: async ({ id }: Request) => void cancelled.push(id),
     }),
   }));
   // Như fetch thật: bị hủy thì ném lỗi, kể cả khi máy chủ chưa trả lời.
-  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+    const match = String(url).match(/\/v1beta\/models\/([^:]+):generateContent$/);
+    const model = decodeURIComponent(match?.[1] ?? "");
     const aborted = new Promise<never>((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
-    return Promise.race([aborted, answerTo(init.body as string).then((r) => new Response(r.body, { status: r.status }))]);
+    return Promise.race([aborted, answerTo(model, init.body as string).then((r) => new Response(r.body, { status: r.status }))]);
   });
   const keys = await import("./keys");
   if (platform === "web") await keys.saveSecret("geminiKey", "key-gia-de-thu");
@@ -46,12 +48,12 @@ afterEach(() => {
 });
 
 describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) => {
-  it.each([0, 1, 2])("%i model hết lượt thì model kế trả lời", async (busy) => {
+  it.each([0, 1, 2, 3])("%i model hết lượt thì model kế trả lời", async (busy) => {
     const { askInsights, tried } = await setup(platform, (n) => (n > busy ? 200 : 429));
     await expect(askInsights(payload)).resolves.toBe("Ổn.");
     expect(tried).toEqual(CHAIN.slice(0, busy + 1));
   });
-  it("cả ba hết lượt thì báo rõ", async () => {
+  it("cả bốn hết lượt thì báo rõ", async () => {
     const { askInsights, tried } = await setup(platform, () => 429);
     await expect(askInsights(payload)).rejects.toThrow("Hết lượt hoặc gọi quá nhanh");
     expect(tried).toEqual(CHAIN);
@@ -76,14 +78,31 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
     expect(error.detail).toContain("API key not valid");
     expect(error.detail).not.toContain("AIzaSy");
   });
+  it("tự thử lại không kèm thinkingConfig khi Google từ chối thinkingLevel", async () => {
+    const seenThinking: boolean[] = [];
+    const { askInsights, tried } = await setup(platform, (n, { body }) => {
+      const cfg = body.generationConfig as { thinkingConfig?: unknown };
+      seenThinking.push(Boolean(cfg.thinkingConfig));
+      if (n === 1) {
+        return {
+          status: 400,
+          body: JSON.stringify({ error: { code: 400, status: "INVALID_ARGUMENT", message: "Thinking level LOW is not supported" } }),
+        };
+      }
+      return 200;
+    });
+    await expect(askInsights(payload)).resolves.toBe("Ổn.");
+    expect(tried).toEqual(["gemini-4-hydrogen", "gemini-4-hydrogen"]);
+    expect(seenThinking).toEqual([true, false]);
+  });
   it("mỗi model hỏng một kiểu thì kể đủ từng model", async () => {
-    const { askInsights } = await setup(platform, (n) => [503, 429, 404][n - 1]!);
+    const { askInsights } = await setup(platform, (n) => [503, 429, 404, 500][n - 1]!);
     const error = await askInsights(payload).catch((e) => e);
     expect(error.message).toContain("mỗi model một lỗi");
-    expect(error.detail.split("\n")).toHaveLength(3);
+    expect(error.detail.split("\n")).toHaveLength(4);
   });
-  it("trả lời dở dang thì thử model kế", async () => {
-    const half = { status: 200, body: JSON.stringify({ status: "incomplete", steps: [] }) };
+  it("trả lời dở dang (MAX_TOKENS) thì thử model kế", async () => {
+    const half = { status: 200, body: JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "Cắt" }] } }] }) };
     const { askInsights, tried } = await setup(platform, (n) => (n === 1 ? half : 200));
     await expect(askInsights(payload)).resolves.toBe("Ổn.");
     expect(tried).toEqual(CHAIN.slice(0, 2));
@@ -101,7 +120,7 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
     const { testPersonalKey, tried } = await setup(platform, (n) => (n === 2 ? 429 : 200));
     const checks = await testPersonalKey();
     expect(tried).toEqual(CHAIN);
-    expect(checks.map((c) => c.ok)).toEqual([true, false, true]);
+    expect(checks.map((c) => c.ok)).toEqual([true, false, true, true]);
   });
   it("bấm Hủy giữa chừng thì không gọi thêm model", async () => {
     const stop = new AbortController();
