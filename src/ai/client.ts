@@ -7,9 +7,11 @@ import {
   MODELS,
   readGenerateResponse,
   requestSchemas,
+  type AiBatch,
   type AiDraft,
   type AiKind,
   type AiPayload,
+  type BatchPayload,
   type InsightsPayload,
   type ParsePayload,
   type ReceiptPayload,
@@ -120,7 +122,7 @@ async function askWithThinkingFallback(model: string, makeRequest: (includeThink
 const invalid = () => new AiError("AI trả về dữ liệu chưa hợp lệ. Thử lại hoặc nhập thủ công.");
 const NO_CONNECTION = "Chưa có kết nối AI. Thêm key Gemini của bạn để dùng.";
 
-async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Promise<{ draft: AiDraft } | { text: string }> {
+async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Promise<{ draft: AiDraft } | { text: string } | AiBatch> {
   if (savedKeys().geminiKey) {
     const checked = requestSchemas[kind].safeParse(payload);
     if (!checked.success) throw new AiError("Nội dung gửi không hợp lệ hoặc quá lớn.", `Trường: ${checked.error.issues[0]?.path.join(".")}`);
@@ -141,7 +143,7 @@ async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Pro
     const token = await accessToken();
     return web(`${PROXY}/api/ai/${kind}`, { method: "POST", headers: { "content-type": "application/json", ...(token && { authorization: `Bearer ${token}` }) }, body: JSON.stringify(payload), signal: s });
   });
-  let data: { error?: unknown; detail?: unknown; draft?: unknown; text?: unknown };
+  let data: { error?: unknown; detail?: unknown; draft?: unknown; text?: unknown; drafts?: unknown; skipped?: unknown };
   try {
     data = JSON.parse(reply.body);
   } catch {
@@ -156,6 +158,15 @@ async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Pro
     if (typeof data.text !== "string" || !data.text.trim()) throw invalid();
     return { text: data.text };
   }
+  if (kind === "batch") {
+    const rows: unknown[] = Array.isArray(data.drafts) ? data.drafts : [];
+    const drafts = rows.flatMap((row) => {
+      const draft = draftSchema.safeParse(row);
+      return draft.success ? [draft.data] : [];
+    });
+    if (!drafts.length) throw invalid();
+    return { drafts, skipped: (Number(data.skipped) || 0) + rows.length - drafts.length };
+  }
   const draft = draftSchema.safeParse(data.draft);
   if (!draft.success) throw invalid();
   return { draft: draft.data };
@@ -163,6 +174,7 @@ async function call(kind: AiKind, payload: AiPayload, signal?: AbortSignal): Pro
 
 export const parseTransaction = async (payload: ParsePayload, signal?: AbortSignal) => ((await call("parse-transaction", payload, signal)) as { draft: AiDraft }).draft;
 export const parseReceipt = async (payload: ReceiptPayload, signal?: AbortSignal) => ((await call("receipt", payload, signal)) as { draft: AiDraft }).draft;
+export const parseBatch = async (payload: BatchPayload, signal?: AbortSignal) => (await call("batch", payload, signal)) as AiBatch;
 export const askInsights = async (payload: InsightsPayload, signal?: AbortSignal) => ((await call("insights", payload, signal)) as { text: string }).text;
 
 export type ModelCheck = { model: string; ok: boolean; message: string; detail: string };

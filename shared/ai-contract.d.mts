@@ -1,6 +1,7 @@
 import type { z } from "zod";
 
-export type AiKind = "parse-transaction" | "receipt" | "insights";
+export type AiKind = "parse-transaction" | "receipt" | "batch" | "insights";
+export type AiBatch = { drafts: AiDraft[]; skipped: number };
 export type AiDraft = {
   type: "expense" | "income";
   amountMinor: number;
@@ -23,12 +24,14 @@ export type InsightsSummary = {
 };
 export type ParsePayload = { text: string; context: AiContext };
 export type ReceiptPayload = { image: string; mimeType: "image/jpeg" | "image/png" | "image/webp"; hint?: string; context: AiContext };
+export type BatchPayload = ReceiptPayload;
 export type InsightsPayload = { question: string; summary: InsightsSummary };
 export type AiPayload = ParsePayload | ReceiptPayload | InsightsPayload;
 
 export const DEFAULT_GEMINI_BASE_URL: string;
 export const MODELS: readonly [string, ...string[]];
 export const MAX_IMAGE_BASE64: number;
+export const MAX_BATCH: number;
 export const AI_KINDS: readonly AiKind[];
 export const draftSchema: z.ZodType<AiDraft>;
 export const requestSchemas: Record<AiKind, z.ZodType>;
@@ -44,5 +47,6 @@ export function buildGenerateRequest(kind: AiKind, payload: unknown, model?: str
 export function buildPingRequest(model?: string, options?: { includeThinking?: boolean }): Record<string, unknown>;
 export function readGenerateResponse(kind: "insights" | "ping", response: unknown): { text: string };
 export function readGenerateResponse(kind: "parse-transaction" | "receipt", response: unknown): { draft: AiDraft };
-export function readGenerateResponse(kind: AiKind | "ping", response: unknown): { text: string } | { draft: AiDraft };
+export function readGenerateResponse(kind: "batch", response: unknown): AiBatch;
+export function readGenerateResponse(kind: AiKind | "ping", response: unknown): { text: string } | { draft: AiDraft } | AiBatch;
 export function parseAvailableModels(response: unknown): string[];

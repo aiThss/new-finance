@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const CHAIN = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+const CHAIN = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 const flow = { income: 1, expense: 2, net: -1 };
 const payload = { question: "Sao?", summary: { month: "2026-12", current: flow, previous: flow, categories: [], budgets: [] } };
 const answer = JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: "Ổn." }] } }] });
@@ -48,12 +48,12 @@ afterEach(() => {
 });
 
 describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) => {
-  it.each([0, 1, 2, 3])("%i model hết lượt thì model kế trả lời", async (busy) => {
+  it.each([0, 1, 2, 3, 4])("%i model hết lượt thì model kế trả lời", async (busy) => {
     const { askInsights, tried } = await setup(platform, (n) => (n > busy ? 200 : 429));
     await expect(askInsights(payload)).resolves.toBe("Ổn.");
     expect(tried).toEqual(CHAIN.slice(0, busy + 1));
   });
-  it("cả bốn hết lượt thì báo rõ", async () => {
+  it("cả năm hết lượt thì báo rõ", async () => {
     const { askInsights, tried } = await setup(platform, () => 429);
     await expect(askInsights(payload)).rejects.toThrow("Hết lượt hoặc gọi quá nhanh");
     expect(tried).toEqual(CHAIN);
@@ -74,7 +74,7 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
     const { askInsights } = await setup(platform, () => ({ status: 400, body }));
     const error = await askInsights(payload).catch((e) => e);
     expect(error.message).toContain("Key Gemini không đúng");
-    expect(error.detail).toContain("gemini-4-hydrogen · HTTP 400 · API_KEY_INVALID");
+    expect(error.detail).toContain("gemini-helium · HTTP 400 · API_KEY_INVALID");
     expect(error.detail).toContain("API key not valid");
     expect(error.detail).not.toContain("AIzaSy");
   });
@@ -92,14 +92,14 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
       return 200;
     });
     await expect(askInsights(payload)).resolves.toBe("Ổn.");
-    expect(tried).toEqual(["gemini-4-hydrogen", "gemini-4-hydrogen"]);
+    expect(tried).toEqual(["gemini-helium", "gemini-helium"]);
     expect(seenThinking).toEqual([true, false]);
   });
   it("mỗi model hỏng một kiểu thì kể đủ từng model", async () => {
-    const { askInsights } = await setup(platform, (n) => [503, 429, 404, 500][n - 1]!);
+    const { askInsights } = await setup(platform, (n) => [503, 429, 404, 500, 502][n - 1]!);
     const error = await askInsights(payload).catch((e) => e);
     expect(error.message).toContain("mỗi model một lỗi");
-    expect(error.detail.split("\n")).toHaveLength(4);
+    expect(error.detail.split("\n")).toHaveLength(5);
   });
   it("trả lời dở dang (MAX_TOKENS) thì thử model kế", async () => {
     const half = { status: 200, body: JSON.stringify({ candidates: [{ finishReason: "MAX_TOKENS", content: { parts: [{ text: "Cắt" }] } }] }) };
@@ -120,7 +120,14 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
     const { testPersonalKey, tried } = await setup(platform, (n) => (n === 2 ? 429 : 200));
     const checks = await testPersonalKey();
     expect(tried).toEqual(CHAIN);
-    expect(checks.map((c) => c.ok)).toEqual([true, false, true, true]);
+    expect(checks.map((c) => c.ok)).toEqual([true, false, true, true, true]);
+  });
+  it("một ảnh nhiều giao dịch trả cả loạt", async () => {
+    const draft = { type: "income", amountMinor: 1000, title: "Lương", suggestedCategory: null, suggestedAccount: null, occurredAt: "2026-12-22T12:00:00+07:00", confidence: 0.9 };
+    const body = JSON.stringify({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ transactions: [draft, draft] }) }] } }] });
+    const { parseBatch } = await setup(platform, () => ({ status: 200, body }));
+    const context = { now: "2026-12-22T20:00:00+07:00", timezone: "Asia/Ho_Chi_Minh", accounts: [], categories: [] };
+    await expect(parseBatch({ image: "A".repeat(20), mimeType: "image/png", context })).resolves.toEqual({ drafts: [draft, draft], skipped: 0 });
   });
   it("bấm Hủy giữa chừng thì không gọi thêm model", async () => {
     const stop = new AbortController();

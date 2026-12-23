@@ -16,6 +16,7 @@ export type AiCauseKind =
   | "blocked"
   | "incomplete"
   | "noAmount"
+  | "noRows"
   | "draft"
   | "unreadable"
   | "network"

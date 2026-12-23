@@ -1,5 +1,5 @@
 /** Phần dùng chung giữa màn Trợ lý AI và tấm Quét hóa đơn. */
-import { Camera, ClipboardPaste, ImageUp, ShieldCheck, Sparkles } from "lucide-react";
+import { Camera, ClipboardPaste, ImageUp, ShieldCheck, Sparkles, WalletMinimal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
 import { AiCancelled, AiError } from "@/ai/client";
@@ -11,7 +11,8 @@ import type { Account, Category, Settings } from "@/domain/schema";
 import type { AiDraft } from "../../shared/ai-contract.mjs";
 import { messageOf } from "@/lib/platform";
 import { notifyError, notifyInfo } from "@/ui/notify";
-import { Button, Notice } from "@/ui/parts";
+import { Button, EmptyState, Notice } from "@/ui/parts";
+import { openAccountForm } from "./Accounts";
 
 export function Consent() {
   const [agreed, setAgreed] = useState(false);
@@ -66,6 +67,12 @@ export function useAiTask(onError: (error: unknown) => void = notifyError) {
     },
   };
 }
+
+export const NeedAccount = () => (
+  <EmptyState icon={WalletMinimal} title="Tạo ví trước đã" action={<Button onClick={() => openAccountForm()}>Tạo tài khoản</Button>}>
+    AI cần biết ghi khoản này vào ví nào.
+  </EmptyState>
+);
 
 export type Problem = { message: string; detail: string };
 export const problemOf = (error: unknown, fallback?: string): Problem => ({ message: messageOf(error, fallback), detail: error instanceof AiError ? error.detail : "" });

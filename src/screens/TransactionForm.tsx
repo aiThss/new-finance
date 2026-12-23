@@ -18,9 +18,10 @@ import { openScan } from "./Scan";
 
 /** Giá trị điền sẵn khi tạo mới: từ lối tắt, hoặc từ bản nháp AI. */
 export type TransactionPreset = {
-  type?: "expense" | "income";
+  type?: "expense" | "income" | "transfer";
   amountMinor?: number;
   accountId?: string;
+  toAccountId?: string;
   categoryId?: string;
   title?: string;
   merchant?: string;
@@ -30,8 +31,11 @@ export type TransactionPreset = {
   advice?: string;
 };
 
-export function openTransactionForm(options: { edit?: Transaction; preset?: TransactionPreset; onSaved?: () => void } = {}) {
-  const title = options.edit ? "Sửa giao dịch" : "Ghi giao dịch";
+/** `onApply`: chỉ sửa một khoản đang chờ, trả về cho màn gọi chứ chưa ghi vào sổ. */
+type FormOptions = { edit?: Transaction; preset?: TransactionPreset; onSaved?: () => void; onApply?: (draft: TransactionDraft) => void };
+
+export function openTransactionForm(options: FormOptions = {}) {
+  const title = options.edit ? "Sửa giao dịch" : options.onApply ? "Sửa khoản này" : "Ghi giao dịch";
   openSheet(title, <TransactionForm {...options} />, { form: true });
 }
 
@@ -51,7 +55,7 @@ const nowParts = () => {
   return { day: dayOf(iso), time: timeOf(iso) };
 };
 
-function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset?: TransactionPreset; onSaved?: () => void }) {
+function TransactionForm({ edit, preset, onSaved, onApply }: FormOptions) {
   const { accounts, activeAccounts, categories, transactions, settings, balances, accountById } = useData();
   const { close } = useSheet();
 
@@ -63,7 +67,7 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
       type: (source?.type ?? "expense") as TransactionType,
       amount: source?.amountMinor ? moneyText(source.amountMinor) : emptyMoney,
       accountId,
-      toAccountId: edit?.toAccountId ?? activeAccounts.find((a) => a.id !== accountId)?.id ?? "",
+      toAccountId: edit?.toAccountId ?? preset?.toAccountId ?? activeAccounts.find((a) => a.id !== accountId)?.id ?? "",
       categoryId: source?.categoryId ?? "",
       title: source?.title ?? "",
       merchant: source?.merchant ?? "",
@@ -83,7 +87,7 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
     setErrors((e) => Object.fromEntries(Object.entries(e).filter(([key]) => !(key in patch))));
   };
   // Bản nháp AI chưa nằm trong sổ, nên đóng form cũng phải hỏi lại.
-  useDirty(JSON.stringify(form) !== JSON.stringify(baseline) || Boolean(preset?.amountMinor && round === 0));
+  useDirty(JSON.stringify(form) !== JSON.stringify(baseline) || Boolean(!onApply && preset?.amountMinor && round === 0));
 
   // Ảnh vừa quét ghi đè các ô AI đọc được, giữ lại phần còn lại đang gõ.
   const scan = () =>
@@ -146,6 +150,11 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
       note: form.note.trim() || undefined,
       occurredAt: unchangedTime ? edit.occurredAt : composeIso(form.day, form.time),
     };
+    if (onApply) {
+      onApply(draft);
+      close();
+      return;
+    }
     setBusy(true);
     try {
       await repo.saveTransaction(draft);
@@ -195,7 +204,7 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
             {advice}
           </Notice>
         )}
-        {!edit && !advice && (type === "expense" || type === "income") && (
+        {!edit && !advice && !onApply && (type === "expense" || type === "income") && (
           <button type="button" onClick={scan} className="press flex min-h-12 items-center justify-center gap-2.5 rounded-[16px] border border-dashed border-edge px-4 text-[14px] font-semibold text-accent">
             <ScanLine aria-hidden className="size-5" />
             Quét hóa đơn để điền sẵn
@@ -272,13 +281,13 @@ function TransactionForm({ edit, preset, onSaved }: { edit?: Transaction; preset
         {edit?.accountId && accountById.get(edit.accountId)?.archived && <Notice>Ví của giao dịch này đã lưu trữ. Bạn vẫn sửa được giao dịch cũ.</Notice>}
       </SheetBody>
       <SheetFooter>
-        {!edit && !onSaved && (
+        {!edit && !onSaved && !onApply && (
           <Button kind="soft" className="flex-1 !px-3" disabled={busy} onClick={() => save(true)}>
             Lưu & thêm nữa
           </Button>
         )}
         <Button className="flex-1 !px-3" disabled={busy} onClick={() => save(false)}>
-          {edit ? "Lưu thay đổi" : "Lưu giao dịch"}
+          {onApply ? "Xong" : edit ? "Lưu thay đổi" : "Lưu giao dịch"}
         </Button>
       </SheetFooter>
     </>

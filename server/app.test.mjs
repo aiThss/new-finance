@@ -11,7 +11,7 @@ const reply = (value) => ({
 const context = { now: "2026-12-22T20:00:00+07:00", timezone: "Asia/Ho_Chi_Minh", accounts: ["MoMo"], categories: ["Ăn uống"] };
 const flow = { income: 1, expense: 1, net: 0 };
 const summary = { month: "2026-12", current: flow, previous: flow, categories: [], budgets: [] };
-const CHAIN = ["gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
+const CHAIN = ["gemini-helium", "gemini-4-hydrogen", "gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
 
 async function start({ env = {}, generate = async () => reply(draft), fetcher, limits, log = () => {} } = {}) {
   const app = createApp({ env: { GEMINI_API_KEY: "test", ALLOWED_ORIGINS: "https://localhost", ...env }, generate: generate === "google" ? undefined : generate, fetcher, limits, log });
@@ -41,8 +41,8 @@ describe("máy chủ AI", { concurrency: true }, () => {
     const call = await start({ generate: async (model, body) => ((sent = { model, body }), reply(draft)) });
     const response = await call("/api/ai/parse-transaction", { text: "phở 55k momo", context });
     assert.deepEqual(await response.json(), { draft });
-    assert.equal(sent.model, "gemini-4-hydrogen");
-    assert.equal(sent.body.generationConfig.thinkingConfig.thinkingLevel, "low");
+    assert.equal(sent.model, "gemini-helium");
+    assert.equal(sent.body.generationConfig.thinkingConfig.thinkingLevel, "minimal");
     assert.equal(sent.body.generationConfig.temperature, undefined);
     assert.equal(sent.body.generationConfig.responseMimeType, "application/json");
     assert.equal((await call("/api/ai/parse-transaction", { text: "a", context, transactions: [] })).status, 400);
@@ -72,8 +72,8 @@ describe("máy chủ AI", { concurrency: true }, () => {
     assert.equal(response.status, 429);
     assert.ok(!(await response.text()).includes("SECRET"));
   });
-  it("gặp 429 thì nhảy lần lượt qua bốn model", async () => {
-    for (const free of [0, 1, 2, 3, 4]) {
+  it("gặp 429 thì nhảy lần lượt qua năm model", async () => {
+    for (const free of [0, 1, 2, 3, 4, 5]) {
       const tried = [];
       const call = await start({
         generate: async (model) => {
@@ -83,7 +83,7 @@ describe("máy chủ AI", { concurrency: true }, () => {
         },
       });
       const response = await call("/api/ai/parse-transaction", { text: "a", context });
-      assert.equal(response.status, free === 4 ? 429 : 200);
+      assert.equal(response.status, free === 5 ? 429 : 200);
       assert.deepEqual(tried, CHAIN.slice(0, free + 1));
     }
   });
@@ -101,7 +101,7 @@ describe("máy chủ AI", { concurrency: true }, () => {
       });
       assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 200);
       assert.equal(tried.length, 2);
-      assert.match(logs[0], new RegExp(`gemini-4-hydrogen · HTTP ${status}`));
+      assert.match(logs[0], new RegExp(`gemini-helium · HTTP ${status}`));
     }
   });
   it("model treo thì chuyển model; hết giờ cả chuỗi thì 504", async () => {
@@ -145,9 +145,9 @@ describe("máy chủ AI", { concurrency: true }, () => {
     const response = await call("/api/ai/parse-transaction", { text: "phở 55k", context });
     assert.equal(response.status, 200);
     assert.equal(seen.length, 2);
-    assert.match(seen[0].url, /gemini-proxy\.aiths\.cloud\/v1beta\/models\/gemini-4-hydrogen:generateContent$/);
+    assert.match(seen[0].url, /gemini-proxy\.aiths\.cloud\/v1beta\/models\/gemini-helium:generateContent$/);
     assert.equal(seen[0].headers["x-proxy-secret"], "proxy-sec-123");
-    assert.match(seen[1].url, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-4-hydrogen:generateContent$/);
+    assert.match(seen[1].url, /generativelanguage\.googleapis\.com\/v1beta\/models\/gemini-helium:generateContent$/);
     assert.equal(seen[1].headers["x-proxy-secret"], undefined);
   });
   it("tự thử lại cùng model không kèm thinkingConfig khi Google báo 400 thinking level", async () => {
@@ -168,6 +168,14 @@ describe("máy chủ AI", { concurrency: true }, () => {
     assert.equal(bodies.length, 2);
     assert.ok(bodies[0].generationConfig.thinkingConfig);
     assert.equal(bodies[1].generationConfig.thinkingConfig, undefined);
+  });
+  it("một ảnh nhiều giao dịch", async () => {
+    const image = Buffer.from("x".repeat(60)).toString("base64");
+    const call = await start({ generate: async () => reply({ transactions: [draft, { ...draft, title: "" }] }) });
+    const response = await call("/api/ai/batch", { image, mimeType: "image/png", hint: "2 trừ 3 cộng", context });
+    assert.deepEqual(await response.json(), { drafts: [draft], skipped: 1 });
+    const none = await start({ generate: async () => reply({ transactions: [] }) });
+    assert.match((await (await none("/api/ai/batch", { image, mimeType: "image/png", context })).json()).error, /không tìm thấy giao dịch/);
   });
   it("không tìm thấy số tiền thì nói thẳng", async () => {
     const call = await start({ generate: async () => reply({ ...draft, amountMinor: 0 }) });

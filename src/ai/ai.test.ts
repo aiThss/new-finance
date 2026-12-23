@@ -56,7 +56,9 @@ describe("hợp đồng AI", () => {
     expect(h4.temperature).toBeUndefined();
     expect(h4.maxOutputTokens).toBe(8192);
     expect(buildGenerationConfig("gemini-helium", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-helium", "batch").thinkingConfig).toEqual({ thinkingLevel: "low" });
     expect(buildGenerationConfig("gemini-3.6-flash", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+    expect(buildGenerationConfig("gemini-3.6-flash", "batch").thinkingConfig).toEqual({ thinkingLevel: "low" });
     expect(buildGenerationConfig("gemini-3.5-flash-lite", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
     expect(buildGenerationConfig("gemini-3.1-flash-lite", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "minimal" });
     expect(buildGenerationConfig("gemini-3.8-flash", "parse-transaction").thinkingConfig).toEqual({ thinkingLevel: "low" });
@@ -82,6 +84,20 @@ describe("hợp đồng AI", () => {
     expect(() => readGenerateResponse("insights", { promptFeedback: { blockReason: "SAFETY" } })).toThrow();
     const fenced = { candidates: [{ finishReason: "STOP", content: { parts: [{ text: "```json\n" + JSON.stringify(draft) + "\n```" }] } }] };
     expect(readGenerateResponse("parse-transaction", fenced)).toEqual({ draft });
+  });
+  it("nhiều giao dịch: gửi ảnh kèm lời kể, dòng hỏng bị loại riêng", () => {
+    const context = { now: "2026-12-22T20:00:00+07:00", timezone: "Asia/Ho_Chi_Minh", accounts: ["MoMo"], categories: [] };
+    const request = buildGenerateRequest("batch", { image: "A".repeat(20), mimeType: "image/png", hint: "2 trừ 3 cộng", context }, "gemini-4-hydrogen");
+    expect(request).toMatchObject({
+      contents: [{ parts: [{ inlineData: { mimeType: "image/png" } }, { text: expect.stringContaining("2 trừ 3 cộng") }] }],
+      generationConfig: { maxOutputTokens: 16_384, responseJsonSchema: { required: ["transactions"] } },
+    });
+    const answer = (transactions: unknown) => ({ candidates: [{ finishReason: "STOP", content: { parts: [{ text: JSON.stringify({ transactions }) }] } }] });
+    expect(readGenerateResponse("batch", answer([draft, { ...draft, amountMinor: 0 }, { ...draft, type: "income" }]))).toEqual({
+      drafts: [draft, { ...draft, type: "income" }],
+      skipped: 1,
+    });
+    expect(() => readGenerateResponse("batch", answer([]))).toThrow("noRows");
   });
   it("lọc danh sách model từ /v1beta/models và gom chuỗi fallback không trùng", () => {
     expect(

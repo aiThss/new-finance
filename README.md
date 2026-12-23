@@ -33,9 +33,11 @@ Có hai cách, chọn một:
 - **Key cá nhân**: người dùng nhập key Gemini trong Cài đặt. Trên Android key được mã hóa bằng Android Keystore và không trả về JavaScript; trên web key chỉ nằm trong RAM.
 - **Máy chủ riêng**: chép `.env.example` thành `.env`, điền `GEMINI_API_KEY`, chạy `npm start`. Hỗ trợ `GEMINI_API_BASE_URL` + `GEMINI_PROXY_SECRET` (vd: proxy SG `https://gemini-proxy.aiths.cloud`, tự lùi sang Google trực tiếp nếu proxy lỗi 502/504/403), đổi thứ tự model bằng `GEMINI_MODEL` / `GEMINI_FALLBACK_MODEL`, và kiểm tra sức khỏe các tầng model qua `POST /api/ai/health`. Để APK gọi được, build với `VITE_API_BASE_URL=https://máy-chủ-của-bạn` và giữ `https://localhost` trong `ALLOWED_ORIGINS`.
 
-Cả hai cách đều gọi chuẩn `v1beta/models/{model}:generateContent` theo chuỗi 4 model đã kiểm chứng từ `check-in-love`: `gemini-4-hydrogen` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`, kèm `thinkingConfig` riêng theo dòng (và tự thử lại không kèm `thinkingConfig` nếu Google báo lỗi 400). App tự chuyển model khi hết lượt (429), model không dùng được (404), Google lỗi hoặc quá tải (5xx), trả lời dở dang, hoặc quá 20 giây; cả chuỗi tối đa 45 giây. Lỗi của key hay của yêu cầu (400, 401, 402, 403) thì dừng ngay. Danh sách model nằm ở `MODELS` trong `shared/ai-contract.mjs`.
+Cả hai cách đều gọi chuẩn `v1beta/models/{model}:generateContent` theo chuỗi 5 model đã kiểm chứng live: `gemini-helium` → `gemini-4-hydrogen` → `gemini-3.6-flash` → `gemini-3.5-flash-lite` → `gemini-3.1-flash-lite`, kèm `thinkingConfig` riêng theo dòng (và tự thử lại không kèm `thinkingConfig` nếu Google báo lỗi 400). App tự chuyển model khi hết lượt (429), model không dùng được (404), Google lỗi hoặc quá tải (5xx), trả lời dở dang, hoặc quá 20 giây; cả chuỗi tối đa 60 giây. Lỗi của key hay của yêu cầu (400, 401, 402, 403) thì dừng ngay. Danh sách model nằm ở `MODELS` trong `shared/ai-contract.mjs`.
 
 Khi AI lỗi, app hiện nguyên nhân, cách xử lý và từng model đã thử kèm mã lỗi của Google (đã lọc key). Bảng nguyên nhân nằm ở `shared/ai-errors.mjs` và xem được trong Cài đặt; máy chủ riêng còn ghi mỗi lần thử hỏng ra log.
+
+**Trợ lý AI → Nhiều khoản**: một ảnh có nhiều giao dịch cộng lời kể, AI tạo cả loạt bản nháp để soát rồi lưu một lần. Cách chỉnh lời nhắc và thử: `docs/ai-batch.md`.
 
 Không đặt bí mật vào biến `VITE_`: chúng nằm trong bản build.
 

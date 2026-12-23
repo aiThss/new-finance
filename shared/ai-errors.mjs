@@ -6,8 +6,8 @@
 
 /** Mỗi model (trừ model cuối) chỉ được chừng này, để còn giờ cho model sau. */
 export const ATTEMPT_MS = 20_000;
-/** Tính chung cho cả chuỗi model. */
-export const TOTAL_MS = 45_000;
+/** Tính chung cho cả chuỗi model (đủ dư để cứu khi 2 model đầu quá tải 503 hoặc chậm với ảnh nhiều dòng). */
+export const TOTAL_MS = 60_000;
 
 /** `code`: thứ sẽ thấy ở dòng chi tiết. `keyed`: phải sửa ở key hoặc dự án Google. */
 export const CAUSES = {
@@ -28,6 +28,7 @@ export const CAUSES = {
   blocked: { code: "safety, spii…", title: "Google chặn nội dung này", fix: "Do bộ lọc an toàn hoặc có thông tin cá nhân nhạy cảm. Che số tài khoản, số giấy tờ trong ảnh rồi thử lại, hoặc nhập tay." },
   incomplete: { code: "incomplete", title: "AI trả lời dở dang", fix: "Thử lại. Nếu vẫn vậy, dùng ảnh rõ và gọn hơn." },
   noAmount: { code: "amountMinor", title: "AI không tìm thấy số tiền", fix: "Chụp rõ dòng tổng tiền, xoay ảnh cho đúng chiều, hoặc nói thêm cho AI." },
+  noRows: { code: "transactions rỗng", title: "AI không tìm thấy giao dịch nào", fix: "Chụp rõ danh sách giao dịch và xoay ảnh cho đúng chiều." },
   draft: { code: "tên trường bị sai", title: "Bản nháp AI thiếu hoặc sai dữ liệu", fix: "Thử lại hoặc nhập thủ công." },
   unreadable: { code: "empty_output, not_json", title: "AI trả về dữ liệu không đọc được", fix: "Thử lại hoặc nhập thủ công." },
   network: { code: "không có mã HTTP", title: "Không kết nối được tới Google", fix: "Kiểm tra mạng, VPN hoặc trình chặn quảng cáo rồi thử lại." },

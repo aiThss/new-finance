@@ -1,4 +1,4 @@
-import { ImageUp, KeyRound, Maximize2, RotateCw, ScanLine, Send, Sparkles, Trash2, WalletMinimal, WifiOff } from "lucide-react";
+import { ImageUp, KeyRound, Maximize2, RotateCw, ScanLine, Send, Sparkles, Trash2, WifiOff } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { GlassTabs } from "@/components/liquid-glass";
 import { askInsights, canUseAi, parseReceipt, parseTransaction } from "@/ai/client";
@@ -15,10 +15,10 @@ import { CategoryTile } from "@/ui/icons";
 import { notify, notifyError } from "@/ui/notify";
 import { useOnline } from "@/ui/online";
 import { openSheet } from "@/ui/overlays";
-import { Button, EmptyState, Field, Money, Notice, Screen, Section, TextField } from "@/ui/parts";
+import { Button, Field, Money, Notice, Screen, Section, TextField } from "@/ui/parts";
 import { navigate } from "@/ui/router";
-import { openAccountForm } from "./Accounts";
-import { AiProblem, Consent, fillFromDraft, PicturePreview, problemOf, SmallAction, useAiTask, usePicture, Working, ZoomedImage, type Problem } from "./assistant-parts";
+import { AssistantBatch } from "./AssistantBatch";
+import { AiProblem, Consent, fillFromDraft, NeedAccount, PicturePreview, problemOf, SmallAction, useAiTask, usePicture, Working, ZoomedImage, type Problem } from "./assistant-parts";
 import { openTransactionForm, trashWithUndo } from "./TransactionForm";
 
 const ENTRY_SAMPLES = ["Trưa nay ăn phở 55k trả MoMo", "Hôm qua đổ xăng 80k tiền mặt", "Nhận lương 18 triệu vào Vietcombank", "Cà phê với bạn 1tr2 tối thứ bảy"];
@@ -28,7 +28,7 @@ export function Assistant() {
   const { ready, settings } = useData();
   const online = useOnline();
   useSavedKeys();
-  const [mode, setMode] = useState<"entry" | "insights">("entry");
+  const [mode, setMode] = useState<"entry" | "batch" | "insights">("entry");
   if (!ready) return <Screen title="Trợ lý AI" back="/them">{null}</Screen>;
   if (!settings.aiEnabled || !settings.aiConsent) {
     return (
@@ -65,12 +65,16 @@ export function Assistant() {
         onValueChange={setMode}
         options={[
           { value: "entry", label: "Ghi nhanh" },
-          { value: "insights", label: "Hỏi về chi tiêu" },
+          { value: "batch", label: "Nhiều khoản" },
+          { value: "insights", label: "Hỏi chi tiêu" },
         ]}
       />
-      {/* Giữ cả hai chế độ để đổi qua lại không mất nội dung đang gõ. */}
+      {/* Giữ mọi chế độ để đổi qua lại không mất nội dung đang gõ. */}
       <div hidden={mode !== "entry"}>
         <Entry online={online} active={mode === "entry"} />
+      </div>
+      <div hidden={mode !== "batch"}>
+        <AssistantBatch online={online} active={mode === "batch"} />
       </div>
       <div hidden={mode !== "insights"}>
         <Insights online={online} />
@@ -109,13 +113,7 @@ function Entry({ online, active }: { online: boolean; active: boolean }) {
       setDraft(result);
     });
 
-  if (!activeAccounts.length) {
-    return (
-      <EmptyState icon={WalletMinimal} title="Tạo ví trước đã" action={<Button onClick={() => openAccountForm()}>Tạo tài khoản</Button>}>
-        AI cần biết ghi khoản này vào ví nào.
-      </EmptyState>
-    );
-  }
+  if (!activeAccounts.length) return <NeedAccount />;
   if (draft) return <DraftCard draft={draft} onDone={reset} onRetry={() => (setDraft(null), setPicture(null))} />;
 
   const ready = picture ? true : Boolean(text.trim());

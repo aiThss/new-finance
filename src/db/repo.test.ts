@@ -35,6 +35,13 @@ describe("khởi tạo", () => {
 });
 
 describe("giao dịch", () => {
+  it("ghi cả loạt: một khoản hỏng thì không khoản nào được ghi", async () => {
+    const one = { type: "expense" as const, amountMinor: 1000, accountId: cash.id, title: "a", occurredAt: "2026-12-22T12:00:00+07:00" };
+    await expect(repo.saveTransactions([one, { ...one, accountId: "khong-co" }])).rejects.toThrow();
+    expect(await db.transactions.count()).toBe(0);
+    expect(await repo.saveTransactions([one, { ...one, type: "income", accountId: bank.id }])).toHaveLength(2);
+    expect(await db.transactions.count()).toBe(2);
+  });
   it("lưu chi tiêu mới thì nhớ tài khoản; thu nhập và sửa thì không", async () => {
     const t = await spend(45_000);
     expect((await settings())?.lastAccountId).toBe(cash.id);

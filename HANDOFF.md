@@ -24,6 +24,11 @@
   - Máy chủ hỗ trợ cả `GEMINI_MODEL` (danh sách phẩy) lẫn `GEMINI_FALLBACK_MODEL` và thêm endpoint chẩn đoán **`POST /api/ai/health`** (kiểm tra từng tầng model + gọi `GET /v1beta/models?pageSize=100`, không lộ key).
   - Android `SecureAiPlugin.java` nâng cấp gọi `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` có whitelist ký tự tên model (`[a-zA-Z0-9._-]{1,80}`, chặn `..`), giữ nguyên mã hóa Android Keystore và xóa key khỏi error stream.
 
+## Một ảnh, nhiều giao dịch (đã hoàn thiện khung + train prompt & kiểm chứng live 8/8 ca)
+- Đọc `docs/ai-batch.md`. Lời nhắc đã hoàn thiện ở `shared/ai-batch-prompt.mjs` (hỗ trợ khớp đích danh theo số tiền/tên, khớp theo nhóm thu/chi dù xen kẽ trong ảnh, bỏ qua số dư/tổng/giao dịch thất bại, xử lý xung đột dấu `+/-`, chống prompt injection).
+- Đã kiểm chứng thực tế 8/8 ca trên Gemini thật (`gemini-helium` ~7.4–8.4s, `gemini-4-hydrogen`, `gemini-3.5-flash-lite`), đồng thời bổ sung `gemini-helium` lên đầu chuỗi `MODELS` (5 tầng) và nâng `TOTAL_MS` lên `60_000` ms.
+- Thử nhanh với ảnh thật: `npm run ai:batch -- <ảnh> "lời kể"`.
+
 ## Lệnh build & kiểm tra
 ```powershell
 Set-Location 'd:\memory\new finance'

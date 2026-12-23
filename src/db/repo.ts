@@ -77,6 +77,15 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
       });
     },
 
+    /** Ghi nhiều khoản mới một lượt: hỏng một khoản thì không khoản nào được ghi. */
+    async saveTransactions(drafts: readonly TransactionDraft[]): Promise<Transaction[]> {
+      return db.transaction("rw", db.transactions, db.accounts, db.categories, db.settings, async () => {
+        const saved: Transaction[] = [];
+        for (const draft of drafts) saved.push(await repo.saveTransaction(draft));
+        return saved;
+      });
+    },
+
     async trashTransaction(id: string) {
       if (!(await db.transactions.update(id, { deletedAt: now(), updatedAt: now() }))) throw new RepoError("Giao dịch không còn tồn tại.");
     },
