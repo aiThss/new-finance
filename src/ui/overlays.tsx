@@ -81,7 +81,12 @@ function dropSheet(id: number) {
 }
 
 const openSheets = () => sheets.filter((s) => !s.closing);
-export const hasOverlay = () => asking || openSheets().length > 0;
+let customDismiss: (() => void) | undefined;
+/** Cho phép hộp thoại toàn cục (vd: thông báo cập nhật) nhận nút Back trên Android. */
+export function registerOverlayDismiss(dismiss?: () => void) {
+  customDismiss = dismiss;
+}
+export const hasOverlay = () => asking || Boolean(customDismiss) || openSheets().length > 0;
 const hasForm = () => sheets.some((s) => s.form);
 export const useFormOpen = () => useSyncExternalStore(subscribe, hasForm);
 
@@ -89,6 +94,10 @@ export const useFormOpen = () => useSyncExternalStore(subscribe, hasForm);
 export function closeTopOverlay(): boolean {
   if (asking) {
     ask.controller.close();
+    return true;
+  }
+  if (customDismiss) {
+    customDismiss();
     return true;
   }
   const top = openSheets().at(-1);

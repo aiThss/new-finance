@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { nextUpdate, type Phase, type UpdateView } from "./machine";
 import { isNewer, latestRelease, parseVersion, releaseFor } from "./release";
 
@@ -78,6 +78,90 @@ describe("trạng thái cập nhật", () => {
   });
   it("bấm tải khi không có gì để tải thì đứng yên", () => {
     expect(nextUpdate({ phase: "idle" }, { type: "start" })).toEqual({ phase: "idle" });
-    expect(nextUpdate(at("downloading"), { type: "start" }).phase).toBe("downloading");
+    expect(nextUpdate(at("downloading"), { type: "start" })).toEqual(at("downloading"));
+  });
+});
+
+describe("tự động kiểm tra và luôn nhắc khi mở app", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.doUnmock("@/lib/platform");
+    vi.doUnmock("@capacitor/core");
+    vi.doUnmock("@capacitor/app");
+    vi.doUnmock("@/ui/notify");
+  });
+
+  async function setupUpdater(remoteVersion: string, cached?: { at: number; release: ReturnType<typeof releaseFor> | null }) {
+    vi.resetModules();
+    const storage = new Map<string, string>();
+    if (cached) storage.set("tui-nho-update", JSON.stringify(cached));
+    const listeners = new Map<string, () => void | Promise<void>>();
+    const fetchMock = vi.fn(async () => json({ tag_name: `v${remoteVersion}`, assets: [{ name: "tui-nho.apk" }] }));
+
+    vi.stubGlobal("__UPDATE_REPO__", repo);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => void storage.set(k, v),
+      removeItem: (k: string) => void storage.delete(k),
+    });
+    vi.doMock("@/lib/platform", () => ({ APP_VERSION: "1.2.3", isAndroid: true, messageOf: (e: unknown) => String(e) }));
+    vi.doMock("@/ui/notify", () => ({ notify: vi.fn(), notifyError: vi.fn(), notifyInfo: vi.fn() }));
+    vi.doMock("@capacitor/core", () => ({
+      registerPlugin: () => ({
+        getStatus: async () => ({ state: "idle" }),
+        start: async () => ({ state: "downloading", version: remoteVersion, percent: 10 }),
+        install: async () => ({ state: "installing", version: remoteVersion }),
+      }),
+    }));
+    vi.doMock("@capacitor/app", () => ({
+      App: {
+        addListener: (event: string, cb: () => void | Promise<void>) => {
+          listeners.set(event, cb);
+          return Promise.resolve({ remove: () => {} });
+        },
+      },
+    }));
+
+    const mod = await import("./updater");
+    mod._resetUpdaterForTest();
+    return { mod, fetchMock, listeners };
+  }
+
+  it("mở app luôn gọi mạng kiểm tra ngay dù localStorage có cache mới lưu 5 phút trước", async () => {
+    const staleMemo = { at: Date.now() - 5 * 60_000, release: releaseFor(repo, "1.2.3") };
+    const { mod, fetchMock } = await setupUpdater("1.2.4", staleMemo);
+
+    mod.startUpdater();
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    expect(mod.getUpdateSnapshot()).toMatchObject({ phase: "available", release: { version: "1.2.4" }, promptNonce: 1 });
+
+    // Kiểm tra lại bằng checkForUpdate không force trong cooldown 60 giây vẫn giữ bản 1.2.4 và không spam mạng
+    await mod.checkForUpdate();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mod.getUpdateSnapshot().release?.version).toBe("1.2.4");
+  });
+
+  it("quay lại app từ nền luôn tăng promptNonce để bật lại thông báo khi vẫn còn bản mới", async () => {
+    const { mod, fetchMock, listeners } = await setupUpdater("1.2.4");
+    vi.useFakeTimers();
+    mod.startUpdater();
+    await vi.advanceTimersByTimeAsync(10);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mod.getUpdateSnapshot()).toMatchObject({ phase: "available", promptNonce: 1 });
+
+    // Kích hoạt resume ngay lập tức -> phải nhắc lại (tăng promptNonce) mà chưa gọi mạng lại vì < 60s
+    const resume = listeners.get("resume");
+    expect(resume).toBeDefined();
+    await resume?.();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(mod.getUpdateSnapshot().promptNonce).toBe(2);
+
+    // Sau 61 giây resume lại -> vừa tăng promptNonce vừa tự gọi mạng kiểm tra bản mới nhất
+    await vi.advanceTimersByTimeAsync(61_000);
+    await resume?.();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(mod.getUpdateSnapshot().promptNonce).toBe(3);
   });
 });

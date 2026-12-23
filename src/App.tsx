@@ -15,6 +15,7 @@ import { notifyInfo } from "./ui/notify";
 import { ConfirmHost, SheetHost } from "./ui/overlays";
 import { navigate, usePath, type Path } from "./ui/router";
 import { usePwaUpdate } from "./update/pwa";
+import { UpdatePrompt } from "./update/UpdateCard";
 
 /** Màn ít mở hơn được tải sau, rồi nạp sẵn lúc rảnh để chạm là có ngay. */
 const loaders = {
@@ -94,6 +95,7 @@ export function App() {
       {createPortal(
         <>
           <ConfirmHost />
+          <UpdatePrompt />
           {/* gather={false}: thông báo hiện ra mà trang đứng yên, không có sóng lan. */}
           <GlassToaster gather={false} side="top" align="center" maxVisible={3} aria-label="Thông báo" labels={{ less: "Thu gọn", clear: "Xóa hết" }} />
         </>,

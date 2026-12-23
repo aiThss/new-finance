@@ -2,8 +2,14 @@
 
 ## Yêu cầu người dùng gần nhất (nguyên văn)
 - [x] "bạn đã có kinh nghiệm trong việc add các model api key gemini, add giúp tôi vào prj này với, tham khảo từ check-in-love"
+- [x] "deploy cho tôi luôn đi"
+- [x] "thêm thông báo mỗi khi có bản mới vào app và luôn hiện khi mở app đi, hiện tại phải vào setting check update"
 
 ## Trạng thái hiện tại (2026-12-23)
+- **Tự động kiểm tra & luôn hiện thông báo bản mới khi mở app** (`src/update/updater.ts`, `src/update/pwa.ts`, `src/update/UpdateCard.tsx`, `src/App.tsx`, `src/ui/overlays.tsx`):
+  - Bỏ cache 6 giờ chặn kiểm tra lúc mở app: `startUpdater()` luôn gọi mạng (`force: true`) ngay khi mở app Android (đồng thời hiển thị ngay bản đã biết trong `localStorage` nếu có, và tự check lại khi có mạng `online` hoặc quay lại app từ nền sau mỗi `60s`).
+  - Thêm hộp thoại **`UpdatePrompt`** (dùng `GlassDialog`, mount trong `document.body` portal của `App.tsx`, hỗ trợ nút Back Android qua `registerOverlayDismiss` và đợi khi đang mở form nhập liệu) tự bật mỗi khi phát hiện bản mới và **luôn bật lại mỗi lần mở/quay lại app** (`promptNonce`) cho đến khi cập nhật xong.
+  - Hỗ trợ cả **Android APK** (xem tiến độ tải ngay trong hộp thoại + toast khi tải xong ở nền + nút `Tải & cập nhật` / `Cài đặt ngay`) lẫn **Web/PWA** (tự `registration.update()` khi mở/quay lại tab + hộp thoại `Tải lại ngay`).
 - Đã chuyển toàn bộ tầng gọi Gemini (shared contract, Express server, web client, Android `SecureAiPlugin.java`) từ `/v1beta/interactions` (thiếu `Api-Revision` và không khớp proxy) sang chuẩn **`/v1beta/models/{model}:generateContent`** tham khảo trực tiếp từ `D:\memory\check-in-love\apps\api\src\services\gemini-boi.ts`.
 - **Chuỗi model mặc định** (`shared/ai-contract.mjs` -> `MODELS`):
   1. `gemini-4-hydrogen` (`thinkingLevel: "low"`, bỏ `temperature`/`topP`, `maxOutputTokens: 8192`)
