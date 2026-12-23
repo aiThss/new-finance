@@ -10,8 +10,8 @@ const context = { now: "2026-12-22T20:00:00+07:00", timezone: "Asia/Ho_Chi_Minh"
 const flow = { income: 1, expense: 1, net: 0 };
 const summary = { month: "2026-12", current: flow, previous: flow, categories: [], budgets: [] };
 
-async function start({ env = {}, generate = async () => reply(draft), limits } = {}) {
-  const app = createApp({ env: { GEMINI_API_KEY: "test", ALLOWED_ORIGINS: "https://localhost", ...env }, generate, limits });
+async function start({ env = {}, generate = async () => reply(draft), limits, log = () => {} } = {}) {
+  const app = createApp({ env: { GEMINI_API_KEY: "test", ALLOWED_ORIGINS: "https://localhost", ...env }, generate: generate === "google" ? undefined : generate, limits, log });
   const server = app.listen(0, "127.0.0.1");
   servers.push(server);
   await new Promise((r) => server.once("listening", r));
@@ -80,8 +80,57 @@ describe("máy chủ AI", { concurrency: true }, () => {
       assert.deepEqual(tried, chain.slice(0, free + 1));
     }
   });
-  it("lỗi khác 429 thì không nhảy model", async () => {
-    for (const status of [400, 403, 500, 503]) {
+  it("model lỗi hoặc quá tải thì model kế trả lời, và có ghi log", async () => {
+    for (const status of [404, 500, 503]) {
+      const tried = [];
+      const logs = [];
+      const call = await start({
+        log: (line) => logs.push(line),
+        generate: async ({ model }) => {
+          tried.push(model);
+          if (tried.length === 1) throw Object.assign(new Error("UPSTREAM"), { status });
+          return reply(draft);
+        },
+      });
+      assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 200);
+      assert.equal(tried.length, 2);
+      assert.match(logs[0], new RegExp(`gemini-4-hydrogen · HTTP ${status}`));
+    }
+  });
+  it("model treo thì chuyển model; hết giờ cả chuỗi thì 504", async () => {
+    const hang = (signal) => new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted"))));
+    let calls = 0;
+    const call = await start({ limits: { attemptMs: 30, totalMs: 5000 }, generate: async (_body, { signal }) => (++calls === 1 ? hang(signal) : reply(draft)) });
+    assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 200);
+    assert.equal(calls, 2);
+    const slow = await start({ limits: { attemptMs: 30, totalMs: 100 }, generate: async (_body, { signal }) => hang(signal) });
+    const response = await slow("/api/ai/parse-transaction", { text: "a", context });
+    assert.equal(response.status, 504);
+    assert.match((await response.json()).error, /quá lâu/);
+  });
+  it("nói rõ nguyên nhân khi Google từ chối key, không lộ key", async () => {
+    const real = globalThis.fetch;
+    const google = [{ error: { code: 400, message: "API key not valid: AIzaSyNOTAREALKEY0000000000", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } }];
+    globalThis.fetch = (url, init) => (String(url).includes("googleapis.com") ? Promise.resolve(Response.json(google, { status: 400 })) : real(url, init));
+    try {
+      const call = await start({ generate: "google" });
+      const response = await call("/api/ai/parse-transaction", { text: "a", context });
+      const data = await response.json();
+      assert.equal(response.status, 502);
+      assert.match(data.error, /Key Gemini không đúng.*GEMINI_API_KEY/);
+      assert.match(data.detail, /API_KEY_INVALID/);
+      assert.ok(!data.detail.includes("AIzaSy"));
+    } finally {
+      globalThis.fetch = real;
+    }
+  });
+  it("không tìm thấy số tiền thì nói thẳng", async () => {
+    const call = await start({ generate: async () => reply({ ...draft, amountMinor: 0 }) });
+    const data = await (await call("/api/ai/parse-transaction", { text: "a", context })).json();
+    assert.match(data.error, /không tìm thấy số tiền/);
+  });
+  it("lỗi của key hay của yêu cầu thì không nhảy model", async () => {
+    for (const status of [400, 401, 402, 403]) {
       let calls = 0;
       const call = await start({ generate: async () => { calls++; throw Object.assign(new Error("UPSTREAM"), { status }); } });
       assert.equal((await call("/api/ai/parse-transaction", { text: "a", context })).status, 502);

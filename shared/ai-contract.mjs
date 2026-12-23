@@ -3,8 +3,9 @@
  * cùng một lời nhắc, cùng một schema kiểm tra, nên hai đường cho ra kết quả như nhau.
  */
 import { z } from "zod";
+import { AiFailure, safeCode, scrub } from "./ai-errors.mjs";
 
-/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt (429) thì model sau vẫn chạy. */
+/** Ưu tiên từ trái sang phải; mỗi model có hạn mức riêng nên model trước hết lượt hoặc quá tải thì model sau vẫn chạy. */
 export const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"];
 /** ~4 MB base64. */
 export const MAX_IMAGE_BASE64 = 4 * 1024 * 1024;
@@ -104,13 +105,26 @@ export function buildInteraction(kind, payload, model = MODELS[0]) {
 }
 
 const responseSchema = z.object({
-  status: z.literal("completed"),
-  steps: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })),
+  status: z.string(),
+  steps: z.array(z.object({ type: z.string(), content: z.array(z.object({ type: z.string(), text: z.string().optional() })).optional() })).default([]),
+  errors: z.array(z.object({ code: z.string().optional(), message: z.string().optional() })).nullish(),
 });
+/** Mã Google dùng khi từ chối sinh nội dung: đổi model cũng không nên gửi lại. */
+const BLOCKED = new Set(["safety", "recitation", "language", "prohibited_content", "spii", "blocklist", "content_blocked"]);
+/** Phản hồi HTTP 200 nhưng không dùng được. `retry`: lỗi của model, không phải của ảnh hay câu gõ. */
+const unusable = (kind, code, retry = false, info = "") => new AiFailure(kind, { status: 200, code: safeCode(code), info, retry });
 
-/** Đọc phản hồi của model và kiểm tra nghiêm ngặt. Ném lỗi nếu lệch schema. */
+/** Đọc phản hồi của model và kiểm tra nghiêm ngặt. Ném AiFailure nói rõ hỏng ở đâu. */
 export function readInteraction(kind, response) {
-  const { steps } = responseSchema.parse(response);
+  const parsed = responseSchema.safeParse(response);
+  if (!parsed.success) throw unusable("unreadable", "bad_shape", true);
+  const { status, steps, errors } = parsed.data;
+  if (status !== "completed") {
+    const code = errors?.[0]?.code ?? status;
+    const info = scrub(errors?.[0]?.message);
+    if (BLOCKED.has(code)) throw unusable("blocked", code, false, info);
+    throw unusable(status === "incomplete" ? "incomplete" : "google", code, true, info);
+  }
   const text = steps
     .filter((s) => s.type === "model_output")
     .flatMap((s) => s.content ?? [])
@@ -118,6 +132,17 @@ export function readInteraction(kind, response) {
     .map((c) => c.text ?? "")
     .join("")
     .trim();
-  if (!text || text.length > 20_000) throw new Error("INVALID_RESPONSE");
-  return kind === "insights" ? { text } : { draft: draftSchema.parse(JSON.parse(text)) };
+  if (!text || text.length > 20_000) throw unusable("unreadable", text ? "too_long" : "empty_output", true);
+  if (kind === "insights") return { text };
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    throw unusable("unreadable", "not_json", true);
+  }
+  const draft = draftSchema.safeParse(json);
+  if (draft.success) return { draft: draft.data };
+  const [issue] = draft.error.issues;
+  const field = String(issue?.path[0] ?? issue?.keys?.[0] ?? "");
+  throw unusable(field === "amountMinor" ? "noAmount" : "draft", field);
 }

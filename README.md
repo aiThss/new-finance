@@ -33,7 +33,9 @@ Có hai cách, chọn một:
 - **Key cá nhân**: người dùng nhập key Gemini trong Cài đặt. Trên Android key được mã hóa bằng Android Keystore và không trả về JavaScript; trên web key chỉ nằm trong RAM.
 - **Máy chủ riêng**: chép `.env.example` thành `.env`, điền `GEMINI_API_KEY`, chạy `npm start`. Đổi thứ tự model bằng `GEMINI_MODEL`. Để APK gọi được, build với `VITE_API_BASE_URL=https://máy-chủ-của-bạn` và giữ `https://localhost` trong `ALLOWED_ORIGINS`.
 
-Cả hai cách đều gọi `gemini-4-hydrogen` trước, gặp 429 (hết lượt hoặc quá nhanh) thì tự chuyển sang `gemini-3.8-flash` rồi `gemini-3.5-flash-lite`. Danh sách nằm ở `MODELS` trong `shared/ai-contract.mjs`.
+Cả hai cách đều gọi `gemini-4-hydrogen` trước, rồi `gemini-3.8-flash`, rồi `gemini-3.5-flash-lite`. App tự chuyển model khi hết lượt (429), model không dùng được (404), Google lỗi hoặc quá tải (5xx), trả lời dở dang, hoặc quá 20 giây; cả chuỗi tối đa 45 giây. Lỗi của key hay của yêu cầu (400, 401, 402, 403) thì dừng ngay. Danh sách model nằm ở `MODELS` trong `shared/ai-contract.mjs`.
+
+Khi AI lỗi, app hiện nguyên nhân, cách xử lý và từng model đã thử kèm mã lỗi của Google (đã lọc key). Bảng nguyên nhân nằm ở `shared/ai-errors.mjs` và xem được trong Cài đặt; máy chủ riêng còn ghi mỗi lần thử hỏng ra log.
 
 Không đặt bí mật vào biến `VITE_`: chúng nằm trong bản build.
 

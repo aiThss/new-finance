@@ -8,6 +8,7 @@ import type { Settings as AppSettings } from "@/domain/schema";
 import { isNative, saveTextFile } from "@/lib/platform";
 import { UpdateCard } from "@/update/UpdateCard";
 import { togglePrivacy, useData } from "@/ui/data";
+import { CAUSES } from "../../shared/ai-errors.mjs";
 import { notify, notifyError, notifyInfo } from "@/ui/notify";
 import { useOnline } from "@/ui/online";
 import { confirm, openSheet, SheetBody, SheetFooter, useSheet } from "@/ui/overlays";
@@ -205,8 +206,26 @@ function AiPanel() {
         <>
           <GeminiKeyField />
           {hasProxy && <SecretField name="accessToken" label="Mã truy cập máy chủ AI" hint="Chỉ cần khi máy chủ riêng của bạn yêu cầu." />}
+          <AiCauses />
         </>
       )}
     </div>
   );
 }
+
+/** Cùng bảng nguyên nhân mà lời báo lỗi dùng, nên không lệch nhau. */
+const AiCauses = () => (
+  <details className="text-[14px]">
+    <summary className="flex min-h-11 items-center font-medium">AI báo lỗi? Các nguyên nhân thường gặp</summary>
+    <dl className="flex flex-col gap-3 border-t border-line pt-3">
+      {Object.entries(CAUSES).map(([kind, cause]) => (
+        <div key={kind}>
+          <dt className="font-medium">
+            {cause.title} <span className="font-normal text-muted">({cause.code})</span>
+          </dt>
+          <dd className="text-muted">{cause.fix}</dd>
+        </div>
+      ))}
+    </dl>
+  </details>
+);

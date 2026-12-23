@@ -13,7 +13,7 @@ interface SecureAiPlugin {
   save(options: { name: SecretName; value: string }): Promise<void>;
   remove(options: { name: SecretName }): Promise<void>;
   accessToken(): Promise<{ value: string | null }>;
-  request(options: { id: string; path: "interactions" | "models"; model?: string; body?: string }): Promise<{ status: number; body: string }>;
+  request(options: { id: string; body: string }): Promise<{ status: number; body: string }>;
   cancel(options: { id: string }): Promise<void>;
 }
 export const secureAi = registerPlugin<SecureAiPlugin>("SecureAi");

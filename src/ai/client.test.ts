@@ -6,13 +6,15 @@ const payload = { question: "Sao?", summary: { month: "2026-12", current: flow, 
 const answer = JSON.stringify({ status: "completed", steps: [{ type: "model_output", content: [{ type: "text", text: "Ổn." }] }] });
 type Request = { id: string; path: string; body?: string; model?: string };
 
-/** Dựng client với key cá nhân giả; `reply` nhận số thứ tự lần gọi, trả mã trạng thái. */
-async function setup(platform: "web" | "android", reply: (attempt: number) => number | Promise<number>) {
+type Fake = number | { status: number; body: string };
+
+/** Dựng client với key cá nhân giả; `reply` nhận số thứ tự lần gọi, trả mã trạng thái hoặc cả phản hồi. */
+async function setup(platform: "web" | "android", reply: (attempt: number) => Fake | Promise<Fake>) {
   const tried: string[] = [];
   const answerTo = async (body: string) => {
     tried.push((JSON.parse(body) as { model: string }).model);
-    const status = await reply(tried.length);
-    return { status, body: status === 200 ? answer : "" };
+    const made = await reply(tried.length);
+    return typeof made === "number" ? { status: made, body: made === 200 ? answer : "" } : made;
   };
   const cancelled: string[] = [];
   vi.resetModules();
@@ -25,9 +27,10 @@ async function setup(platform: "web" | "android", reply: (attempt: number) => nu
       cancel: async ({ id }: Request) => void cancelled.push(id),
     }),
   }));
-  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
-    const r = await answerTo(init.body as string);
-    return new Response(r.body, { status: r.status });
+  // Như fetch thật: bị hủy thì ném lỗi, kể cả khi máy chủ chưa trả lời.
+  vi.stubGlobal("fetch", (_url: string, init: RequestInit) => {
+    const aborted = new Promise<never>((_, reject) => init.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    return Promise.race([aborted, answerTo(init.body as string).then((r) => new Response(r.body, { status: r.status }))]);
   });
   const keys = await import("./keys");
   if (platform === "web") await keys.saveSecret("geminiKey", "key-gia-de-thu");
@@ -36,6 +39,7 @@ async function setup(platform: "web" | "android", reply: (attempt: number) => nu
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.doUnmock("@/lib/platform");
   vi.doUnmock("@capacitor/core");
@@ -49,13 +53,55 @@ describe.each(["web", "android"] as const)("key cá nhân trên %s", (platform) 
   });
   it("cả ba hết lượt thì báo rõ", async () => {
     const { askInsights, tried } = await setup(platform, () => 429);
-    await expect(askInsights(payload)).rejects.toThrow("hết lượt ở mọi model");
+    await expect(askInsights(payload)).rejects.toThrow("Hết lượt hoặc gọi quá nhanh");
     expect(tried).toEqual(CHAIN);
   });
-  it.each([401, 500])("lỗi %i thì dừng ngay", async (status) => {
+  it.each([404, 500, 503])("lỗi %i thì model kế trả lời", async (status) => {
+    const { askInsights, tried } = await setup(platform, (n) => (n === 1 ? status : 200));
+    await expect(askInsights(payload)).resolves.toBe("Ổn.");
+    expect(tried).toEqual(CHAIN.slice(0, 2));
+  });
+  it.each([400, 401, 402, 403])("lỗi %i thì dừng ngay", async (status) => {
     const { askInsights, tried } = await setup(platform, () => status);
     await expect(askInsights(payload)).rejects.toThrow();
     expect(tried).toEqual(CHAIN.slice(0, 1));
+  });
+  it("key sai: đọc được lỗi thật của Google và không lộ key", async () => {
+    // Đúng dạng Google trả khi key sai: mảng, HTTP 400 chứ không phải 401.
+    const body = JSON.stringify([{ error: { code: 400, message: "API key not valid: AIzaSyNOTAREALKEY0000000000", status: "INVALID_ARGUMENT", details: [{ reason: "API_KEY_INVALID" }] } }]);
+    const { askInsights } = await setup(platform, () => ({ status: 400, body }));
+    const error = await askInsights(payload).catch((e) => e);
+    expect(error.message).toContain("Key Gemini không đúng");
+    expect(error.detail).toContain("gemini-4-hydrogen · HTTP 400 · API_KEY_INVALID");
+    expect(error.detail).toContain("API key not valid");
+    expect(error.detail).not.toContain("AIzaSy");
+  });
+  it("mỗi model hỏng một kiểu thì kể đủ từng model", async () => {
+    const { askInsights } = await setup(platform, (n) => [503, 429, 404][n - 1]!);
+    const error = await askInsights(payload).catch((e) => e);
+    expect(error.message).toContain("mỗi model một lỗi");
+    expect(error.detail.split("\n")).toHaveLength(3);
+  });
+  it("trả lời dở dang thì thử model kế", async () => {
+    const half = { status: 200, body: JSON.stringify({ status: "incomplete", steps: [] }) };
+    const { askInsights, tried } = await setup(platform, (n) => (n === 1 ? half : 200));
+    await expect(askInsights(payload)).resolves.toBe("Ổn.");
+    expect(tried).toEqual(CHAIN.slice(0, 2));
+  });
+  it("model treo quá 20 giây thì thử model kế", async () => {
+    const { askInsights, tried, cancelled } = await setup(platform, (n) => (n === 1 ? new Promise<number>(() => {}) : 200));
+    vi.useFakeTimers();
+    const result = askInsights(payload);
+    await vi.advanceTimersByTimeAsync(20_000);
+    await expect(result).resolves.toBe("Ổn.");
+    expect(tried).toEqual(CHAIN.slice(0, 2));
+    expect(cancelled).toHaveLength(platform === "android" ? 1 : 0);
+  });
+  it("thử key báo riêng từng model", async () => {
+    const { testPersonalKey, tried } = await setup(platform, (n) => (n === 2 ? 429 : 200));
+    const checks = await testPersonalKey();
+    expect(tried).toEqual(CHAIN);
+    expect(checks.map((c) => c.ok)).toEqual([true, false, true]);
   });
   it("bấm Hủy giữa chừng thì không gọi thêm model", async () => {
     const stop = new AbortController();

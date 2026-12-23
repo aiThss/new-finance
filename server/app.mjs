@@ -4,12 +4,11 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
 import { AI_KINDS, MODELS, buildInteraction, readInteraction, requestSchemas } from "../shared/ai-contract.mjs";
+import { AiFailure, ATTEMPT_MS, TOTAL_MS, attemptLine, describeFailure, failureFromResponse, runChain } from "../shared/ai-errors.mjs";
 
-/** Tính chung cho cả chuỗi model, không phải từng model. */
-const TIMEOUT_MS = 25_000;
 const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
 
-/** Gọi model. Lỗi mang theo `status`, không bao giờ mang nội dung phản hồi gốc. */
+/** Gọi model. Từ thân lỗi của Google chỉ giữ mã và một câu giải thích đã lọc. */
 async function callModel(body, { apiKey, signal }) {
   const response = await fetch(ENDPOINT, {
     method: "POST",
@@ -18,25 +17,22 @@ async function callModel(body, { apiKey, signal }) {
     redirect: "error",
     signal,
   });
-  if (!response.ok) throw Object.assign(new Error("UPSTREAM"), { status: response.status });
-  return response.json();
-}
-
-/** Thử lần lượt từng model. Chỉ nhảy sang model kế khi gặp 429; lỗi khác trả về ngay. */
-async function firstAvailable(models, call) {
-  for (const [i, model] of models.entries()) {
-    try {
-      return await call(model);
-    } catch (error) {
-      if (error?.status !== 429 || i === models.length - 1) throw error;
-    }
+  const text = await response.text();
+  if (!response.ok) throw failureFromResponse(response.status, text);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new AiFailure("unreadable", { status: 200, code: "not_json", retry: true });
   }
 }
 
+/** Mã HTTP trả cho app: giữ 429 và 504 để còn phân biệt được từ bên ngoài. */
+const httpStatus = (attempts) => (attempts.at(-1)?.kind === "slow" ? 504 : attempts.length && attempts.every((a) => a.kind === "quota") ? 429 : 502);
+
 const digest = (text) => createHash("sha256").update(text).digest();
 
-export function createApp({ env = process.env, generate = callModel, limits = {} } = {}) {
-  const { perMinute = 10, perHour = 120 } = limits;
+export function createApp({ env = process.env, generate = callModel, limits = {}, log = console.warn } = {}) {
+  const { perMinute = 10, perHour = 120, attemptMs = ATTEMPT_MS, totalMs = TOTAL_MS } = limits;
   const custom = (env.GEMINI_MODEL ?? "").split(",").map((s) => s.trim()).filter(Boolean);
   const models = custom.length ? custom : MODELS;
   const app = express();
@@ -96,26 +92,24 @@ export function createApp({ env = process.env, generate = callModel, limits = {}
   for (const kind of AI_KINDS) {
     app.post(`/api/ai/${kind}`, async (req, res) => {
       const payload = requestSchemas[kind].safeParse(req.body);
-      if (!payload.success) return res.status(400).json({ error: "Nội dung gửi không hợp lệ hoặc quá lớn." });
+      if (!payload.success) return res.status(400).json({ error: "Nội dung gửi không hợp lệ hoặc quá lớn.", detail: `Trường: ${payload.error.issues[0]?.path.join(".")}` });
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      const timer = setTimeout(() => controller.abort(), totalMs);
       res.on("close", () => !res.writableEnded && controller.abort());
       try {
-        const raw = await firstAvailable(models, (model) =>
-          generate(buildInteraction(kind, payload.data, model), { apiKey: env.GEMINI_API_KEY, signal: controller.signal }),
+        const result = await runChain(
+          models,
+          async (model, signal) => readInteraction(kind, await generate(buildInteraction(kind, payload.data, model), { apiKey: env.GEMINI_API_KEY, signal })),
+          // Ghi cả lần thử hỏng mà model sau cứu được, để nhìn log là biết fallback có đang chạy.
+          { signal: controller.signal, attemptMs, onFail: (attempt) => !res.destroyed && log(`[ai] ${kind} · ${attemptLine(attempt)}${attempt.info && ` · ${attempt.info}`}`) },
         );
-        let result;
-        try {
-          result = readInteraction(kind, raw);
-        } catch {
-          return res.status(502).json({ error: "AI trả về dữ liệu chưa hợp lệ. Thử lại hoặc nhập thủ công." });
-        }
         return res.json(result);
       } catch (error) {
         if (res.destroyed) return undefined;
-        if (controller.signal.aborted) return res.status(504).json({ error: "AI phản hồi quá lâu. Thử lại nhé." });
-        if (error?.status === 429) return res.status(429).json({ error: "AI đang bận. Thử lại sau ít phút." });
-        return res.status(502).json({ error: "AI tạm thời không khả dụng. Dữ liệu của bạn không bị ảnh hưởng." });
+        const attempts = error?.attempts ?? [];
+        if (!attempts.length) log(`[ai] ${kind} · lỗi máy chủ: ${error?.name}`);
+        const { message, detail } = describeFailure(attempts, "server");
+        return res.status(httpStatus(attempts)).json({ error: message, detail });
       } finally {
         clearTimeout(timer);
       }

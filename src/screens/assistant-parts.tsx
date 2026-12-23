@@ -2,15 +2,16 @@
 import { Camera, ClipboardPaste, ImageUp, ShieldCheck, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Checkbox } from "@/components/liquid-glass/controls/Checkbox";
-import { AiCancelled } from "@/ai/client";
+import { AiCancelled, AiError } from "@/ai/client";
 import { IMAGE_TYPES, imageProblem, type Rotation } from "@/ai/image";
 import { confidenceLabels, confidenceLevel, matchByName } from "@/ai/match";
 import { repo } from "@/db/repo";
 import { toLocalIso } from "@/domain/dates";
 import type { Account, Category, Settings } from "@/domain/schema";
 import type { AiDraft } from "../../shared/ai-contract.mjs";
+import { messageOf } from "@/lib/platform";
 import { notifyError, notifyInfo } from "@/ui/notify";
-import { Button } from "@/ui/parts";
+import { Button, Notice } from "@/ui/parts";
 
 export function Consent() {
   const [agreed, setAgreed] = useState(false);
@@ -65,6 +66,17 @@ export function useAiTask(onError: (error: unknown) => void = notifyError) {
     },
   };
 }
+
+export type Problem = { message: string; detail: string };
+export const problemOf = (error: unknown, fallback?: string): Problem => ({ message: messageOf(error, fallback), detail: error instanceof AiError ? error.detail : "" });
+
+/** Lỗi AI nằm yên trên màn, đủ lâu để đọc và chụp lại, khác với thông báo tự tắt. */
+export const AiProblem = ({ problem }: { problem: Problem }) => (
+  <Notice tone="danger">
+    <p>{problem.message}</p>
+    {problem.detail && <p className="mt-2 text-[12.5px] break-words whitespace-pre-line select-text">{problem.detail}</p>}
+  </Notice>
+);
 
 export type Picture = { file: File; url: string; rotation: Rotation };
 

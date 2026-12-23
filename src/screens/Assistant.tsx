@@ -18,7 +18,7 @@ import { openSheet } from "@/ui/overlays";
 import { Button, EmptyState, Field, Money, Notice, Screen, Section, TextField } from "@/ui/parts";
 import { navigate } from "@/ui/router";
 import { openAccountForm } from "./Accounts";
-import { Consent, fillFromDraft, PicturePreview, SmallAction, useAiTask, usePicture, Working, ZoomedImage } from "./assistant-parts";
+import { AiProblem, Consent, fillFromDraft, PicturePreview, problemOf, SmallAction, useAiTask, usePicture, Working, ZoomedImage, type Problem } from "./assistant-parts";
 import { openTransactionForm, trashWithUndo } from "./TransactionForm";
 
 const ENTRY_SAMPLES = ["Trưa nay ăn phở 55k trả MoMo", "Hôm qua đổ xăng 80k tiền mặt", "Nhận lương 18 triệu vào Vietcombank", "Cà phê với bạn 1tr2 tối thứ bảy"];
@@ -87,17 +87,20 @@ function Entry({ online, active }: { online: boolean; active: boolean }) {
   const [hint, setHint] = useState("");
   const [draft, setDraft] = useState<AiDraft | null>(null);
   const [over, setOver] = useState(false);
-  const task = useAiTask();
-  const { picture, setPicture, show, sources, inputs, pick } = usePicture(active, () => setDraft(null));
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const task = useAiTask((error) => setProblem(problemOf(error)));
+  const { picture, setPicture, show, sources, inputs, pick } = usePicture(active, () => (setDraft(null), setProblem(null)));
 
   const reset = () => {
     setPicture(null);
     setDraft(null);
+    setProblem(null);
     setHint("");
     setText("");
   };
   const analyse = () =>
     task.run(async (signal) => {
+      setProblem(null);
       const context = entryContext(accounts, categories);
       const result = picture
         ? await parseReceipt({ ...(await prepareImage(picture.file, picture.rotation)), ...(hint.trim() && { hint: hint.trim() }), context }, signal)
@@ -168,6 +171,7 @@ function Entry({ online, active }: { online: boolean; active: boolean }) {
           </div>
         </>
       )}
+      {problem && <AiProblem problem={problem} />}
       {task.busy ? (
         <Working label={picture ? "Đang đọc ảnh" : "Đang đọc câu của bạn"} onCancel={task.cancel} />
       ) : (
@@ -255,11 +259,13 @@ function Insights({ online }: { online: boolean }) {
   const { today, transactions, categories, budgets } = useData();
   const [question, setQuestion] = useState("");
   const [answer, setAnswer] = useState<{ question: string; text: string } | null>(null);
-  const task = useAiTask();
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const task = useAiTask((error) => setProblem(problemOf(error)));
   const summary = useMemo(() => insightsSummary({ transactions, categories, budgets }, today.slice(0, 7)), [transactions, categories, budgets, today]);
   const ask = () =>
     task.run(async (signal) => {
       const asked = question.trim();
+      setProblem(null);
       setAnswer({ question: asked, text: await askInsights({ question: asked, summary }, signal) });
       setQuestion("");
     });
@@ -305,6 +311,7 @@ function Insights({ online }: { online: boolean }) {
           ))}
         </dl>
       </details>
+      {problem && <AiProblem problem={problem} />}
       {task.busy ? (
         <Working label="Đang xem số liệu" onCancel={task.cancel} />
       ) : (

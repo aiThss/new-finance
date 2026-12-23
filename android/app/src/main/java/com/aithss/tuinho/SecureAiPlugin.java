@@ -14,6 +14,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.SocketTimeoutException;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -29,14 +30,14 @@ import javax.net.ssl.HttpsURLConnection;
 
 /**
  * Giữ bí mật của người dùng bằng khóa AES trong Android Keystore.
- * Key Gemini không bao giờ trả về JavaScript: phần này tự gắn key và chỉ gọi đúng hai địa chỉ cố định của Google.
+ * Key Gemini không bao giờ trả về JavaScript: phần này tự gắn key và chỉ gọi đúng một địa chỉ cố định của Google.
  */
 @CapacitorPlugin(name = "SecureAi")
 public class SecureAiPlugin extends Plugin {
     private static final String ALIAS = "tui-nho-secrets-v1";
     private static final String GEMINI = "geminiKey";
     private static final String TOKEN = "accessToken";
-    private static final String ROOT = "https://generativelanguage.googleapis.com/v1beta/";
+    private static final String ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/interactions";
     private static final int MAX_REQUEST = 6_000_000;
     private static final int MAX_RESPONSE = 1_000_000;
 
@@ -129,12 +130,8 @@ public class SecureAiPlugin extends Plugin {
     @PluginMethod
     public void request(PluginCall call) {
         String id = call.getString("id", "");
-        String path = call.getString("path", "");
         String body = call.getString("body");
-        String model = call.getString("model", "");
-        boolean generate = path.equals("interactions") && body != null && body.length() <= MAX_REQUEST;
-        boolean check = path.equals("models") && model.matches("[a-z0-9.\\-]{1,60}");
-        if (id.isEmpty() || !(generate || check)) {
+        if (id.isEmpty() || body == null || body.length() > MAX_REQUEST) {
             call.reject("Yêu cầu không hợp lệ.");
             return;
         }
@@ -146,27 +143,29 @@ public class SecureAiPlugin extends Plugin {
                     call.resolve(new JSObject().put("status", 401).put("body", ""));
                     return;
                 }
-                connection = (HttpsURLConnection) new URL(ROOT + (generate ? "interactions" : "models/" + model)).openConnection();
+                connection = (HttpsURLConnection) new URL(ENDPOINT).openConnection();
                 running.put(id, connection);
                 connection.setInstanceFollowRedirects(false);
                 connection.setConnectTimeout(10_000);
-                connection.setReadTimeout(28_000);
+                connection.setReadTimeout(45_000);
                 connection.setRequestProperty("x-goog-api-key", key);
-                if (generate) {
-                    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-                    connection.setRequestMethod("POST");
-                    connection.setRequestProperty("Content-Type", "application/json");
-                    connection.setDoOutput(true);
-                    connection.setFixedLengthStreamingMode(bytes.length);
-                    try (OutputStream out = connection.getOutputStream()) {
-                        out.write(bytes);
-                    }
+                byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", "application/json");
+                connection.setDoOutput(true);
+                connection.setFixedLengthStreamingMode(bytes.length);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(bytes);
                 }
                 int status = connection.getResponseCode();
-                // Nội dung lỗi gốc của Google có thể lặp lại yêu cầu, nên chỉ trả mã trạng thái.
-                call.resolve(new JSObject().put("status", status).put("body", status == 200 ? readBody(connection) : ""));
+                // Thân lỗi cho biết nguyên nhân; xóa key ngay tại đây để nó không bao giờ quay lại JavaScript.
+                String reply = status == 200 ? readBody(connection.getInputStream()) : readBody(connection.getErrorStream()).replace(key, "•••");
+                call.resolve(new JSObject().put("status", status).put("body", reply));
+            } catch (SocketTimeoutException e) {
+                call.resolve(new JSObject().put("status", 504).put("body", ""));
             } catch (Exception e) {
-                call.reject("Không kết nối được tới AI. Kiểm tra mạng rồi thử lại.");
+                // Tên lớp lỗi (UnknownHostException, SSLHandshakeException…) đủ để biết hỏng ở mạng kiểu gì.
+                call.reject("Không kết nối được tới AI. Kiểm tra mạng rồi thử lại.", e.getClass().getSimpleName());
             } finally {
                 running.remove(id);
                 if (connection != null) connection.disconnect();
@@ -174,8 +173,9 @@ public class SecureAiPlugin extends Plugin {
         });
     }
 
-    private static String readBody(HttpsURLConnection connection) throws IOException {
-        try (InputStream in = connection.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    private static String readBody(InputStream stream) throws IOException {
+        if (stream == null) return "";
+        try (InputStream in = stream; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
             for (int n; (n = in.read(buffer)) != -1; ) {
                 if (out.size() + n > MAX_RESPONSE) throw new IOException();

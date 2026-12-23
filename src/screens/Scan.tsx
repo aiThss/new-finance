@@ -4,13 +4,13 @@ import { canUseAi, parseReceipt } from "@/ai/client";
 import { entryContext } from "@/ai/context";
 import { prepareImage, type Rotation } from "@/ai/image";
 import { useSavedKeys } from "@/ai/keys";
-import { haptic, messageOf } from "@/lib/platform";
+import { haptic } from "@/lib/platform";
 import { useData } from "@/ui/data";
 import { useOnline } from "@/ui/online";
 import { openSheet, SheetBody, useSheet } from "@/ui/overlays";
 import { Button, Notice, TextField } from "@/ui/parts";
 import { GeminiKeyField } from "@/ui/SecretField";
-import { Consent, fillFromDraft, PicturePreview, useAiTask, usePicture, Working, type Picture } from "./assistant-parts";
+import { AiProblem, Consent, fillFromDraft, PicturePreview, problemOf, useAiTask, usePicture, Working, type Picture, type Problem } from "./assistant-parts";
 import type { TransactionPreset } from "./TransactionForm";
 
 /** Quét nhanh: chọn ảnh là đọc ngay, xong thì trả giá trị điền sẵn. Không tự lưu vào sổ. */
@@ -29,12 +29,12 @@ function Reader({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
   const online = useOnline();
   const hasKey = useSavedKeys().geminiKey;
   const [hint, setHint] = useState("");
-  const [problem, setProblem] = useState("");
-  const task = useAiTask((error) => setProblem(messageOf(error, "Không đọc được ảnh này. Thử lại.")));
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const task = useAiTask((error) => setProblem(problemOf(error, "Không đọc được ảnh này. Thử lại.")));
 
   const read = ({ file, rotation }: Picture) =>
     task.run(async (signal) => {
-      setProblem("");
+      setProblem(null);
       const draft = await parseReceipt({ ...(await prepareImage(file, rotation)), ...(hint.trim() && { hint: hint.trim() }), context: entryContext(accounts, categories) }, signal);
       haptic("success");
       const { values, advice } = fillFromDraft(draft, { activeAccounts, categories, settings });
@@ -43,7 +43,7 @@ function Reader({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
     });
   const usable = online && canUseAi();
   const { picture, setPicture, show, inputs, sources } = usePicture(true, (next) => {
-    setProblem("");
+    setProblem(null);
     if (usable) void read(next);
   });
 
@@ -60,7 +60,7 @@ function Reader({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
       ) : (
         <p className="text-muted">Hóa đơn, biên lai hoặc ảnh chụp màn hình chuyển khoản. Chọn ảnh xong AI đọc ngay, bạn xem lại rồi mới lưu.</p>
       )}
-      {problem && <Notice tone="danger">{problem}</Notice>}
+      {problem && <AiProblem problem={problem} />}
       {!hasKey && (problem || !canUseAi()) && <GeminiKeyField />}
       {task.busy ? (
         <Working label="Đang đọc ảnh" onCancel={task.cancel} />
