@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, type ComponentType } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useRef, type ComponentType } from "react";
 import { createPortal } from "react-dom";
 import { GlassToaster } from "@/components/liquid-glass/glass-toast";
 import { openAccountForm } from "./screens/Accounts";
@@ -7,6 +7,7 @@ import { More } from "./screens/More";
 import { openScan } from "./screens/Scan";
 import { openTransactionForm } from "./screens/TransactionForm";
 import { Transactions, Trash } from "./screens/Transactions";
+import { takeSharedImage, useSharedImage } from "./share/incoming";
 import { AiBubble } from "./ui/AiBubble";
 import { DataProvider, useData } from "./ui/data";
 import { Dock } from "./ui/Dock";
@@ -54,6 +55,16 @@ function Shell() {
   };
   const add = (type?: "expense" | "income") => withAccount(() => openTransactionForm({ preset: type && { type } }));
 
+  const scan = (image?: File) => openScan((preset) => openTransactionForm({ preset }), image);
+
+  // Ảnh chia sẻ từ app khác: mở Quét ngay. Chưa có ví thì ảnh vẫn chờ, tạo ví xong là mở tiếp.
+  const shared = useSharedImage();
+  const hasAccount = activeAccounts.length > 0;
+  const openShared = useEffectEvent(() => withAccount(() => scan(takeSharedImage() ?? undefined)));
+  useEffect(() => {
+    if (ready && shared) openShared();
+  }, [ready, shared, hasAccount]);
+
   // Lối tắt ?add=expense|income: mở form đúng một lần rồi dọn địa chỉ.
   const linked = useRef(false);
   useEffect(() => {
@@ -80,7 +91,7 @@ function Shell() {
         <Current key={path} />
       </Suspense>
       <AiBubble />
-      <Dock onAdd={() => add()} onScan={() => withAccount(() => openScan((preset) => openTransactionForm({ preset })))} />
+      <Dock onAdd={() => add()} onScan={() => withAccount(scan)} />
       <SheetHost />
     </>
   );

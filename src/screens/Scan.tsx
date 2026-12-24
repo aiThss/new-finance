@@ -1,5 +1,5 @@
 import { RotateCw, ScanLine, WifiOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { canUseAi, parseReceipt } from "@/ai/client";
 import { entryContext } from "@/ai/context";
 import { prepareImage, type Rotation } from "@/ai/image";
@@ -13,17 +13,19 @@ import { GeminiKeyField } from "@/ui/SecretField";
 import { AiProblem, Consent, fillFromDraft, PicturePreview, problemOf, useAiTask, usePicture, Working, type Picture, type Problem } from "./assistant-parts";
 import type { TransactionPreset } from "./TransactionForm";
 
-/** Quét nhanh: chọn ảnh là đọc ngay, xong thì trả giá trị điền sẵn. Không tự lưu vào sổ. */
-export function openScan(onFill: (preset: TransactionPreset) => void) {
-  openSheet("Quét hóa đơn", <Scan onFill={onFill} />);
+type ScanProps = { onFill: (preset: TransactionPreset) => void; image?: File };
+
+/** Quét nhanh: chọn ảnh (hoặc đưa sẵn `image`) là đọc ngay, xong thì trả giá trị điền sẵn. Không tự lưu vào sổ. */
+export function openScan(onFill: ScanProps["onFill"], image?: File) {
+  openSheet("Quét hóa đơn", <Scan onFill={onFill} image={image} />);
 }
 
-function Scan({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
+function Scan(props: ScanProps) {
   const { settings } = useData();
-  return <SheetBody>{settings.aiEnabled && settings.aiConsent ? <Reader onFill={onFill} /> : <Consent />}</SheetBody>;
+  return <SheetBody>{settings.aiEnabled && settings.aiConsent ? <Reader {...props} /> : <Consent />}</SheetBody>;
 }
 
-function Reader({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
+function Reader({ onFill, image }: ScanProps) {
   const { accounts, activeAccounts, categories, settings } = useData();
   const { close } = useSheet();
   const online = useOnline();
@@ -45,6 +47,11 @@ function Reader({ onFill }: { onFill: (preset: TransactionPreset) => void }) {
   const { picture, setPicture, show, inputs, sources } = usePicture(true, (next) => {
     setProblem(null);
     if (usable) void read(next);
+  });
+  const given = useRef(image);
+  useEffect(() => {
+    show(given.current);
+    given.current = undefined;
   });
 
   return (

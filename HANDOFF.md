@@ -4,8 +4,13 @@
 - [x] "bạn đã có kinh nghiệm trong việc add các model api key gemini, add giúp tôi vào prj này với, tham khảo từ check-in-love"
 - [x] "deploy cho tôi luôn đi"
 - [x] "thêm thông báo mỗi khi có bản mới vào app và luôn hiện khi mở app đi, hiện tại phải vào setting check update"
+- [x] "gp + deploy"
 
-## Trạng thái hiện tại (2026-12-23)
+## Trạng thái hiện tại (2026-12-25)
+- **Nhận ảnh từ bảng chia sẻ Android & PWA Share Target (v1.2.7)**:
+  - Android: thêm `ACTION_SEND` (`image/*`) trong `AndroidManifest.xml`, đăng ký `ShareTargetPlugin.java` trong `MainActivity.java` (copy ảnh từ `content://` vào cache tạm `shared/`, chặn authority nội bộ & ảnh quá 15MB, tự dọn sau khi web đọc) và nối sự kiện trong `src/native.ts`.
+  - PWA: khai báo `share_target` (`POST /share`) trong `vite.config.ts`, thêm `public/share-target.js` nhận file vào Cache Storage `tui-nho-share` rồi chuyển hướng `/?share=1`, và đọc ở `src/main.tsx` qua `receivePwaShare()` (`src/share/incoming.ts` + unit test `src/share/incoming.test.ts`).
+  - UI: `src/App.tsx` tự mở sheet `Quét hóa đơn` (`src/screens/Scan.tsx`) khi có ảnh chia sẻ (nếu chưa có ví thì giữ ảnh chờ sau khi tạo ví xong).
 - **Tự động kiểm tra & luôn hiện thông báo bản mới khi mở app** (`src/update/updater.ts`, `src/update/pwa.ts`, `src/update/UpdateCard.tsx`, `src/App.tsx`, `src/ui/overlays.tsx`):
   - Bỏ cache 6 giờ chặn kiểm tra lúc mở app: `startUpdater()` luôn gọi mạng (`force: true`) ngay khi mở app Android (đồng thời hiển thị ngay bản đã biết trong `localStorage` nếu có, và tự check lại khi có mạng `online` hoặc quay lại app từ nền sau mỗi `60s`).
   - Thêm hộp thoại **`UpdatePrompt`** (dùng `GlassDialog`, mount trong `document.body` portal của `App.tsx`, hỗ trợ nút Back Android qua `registerOverlayDismiss` và đợi khi đang mở form nhập liệu) tự bật mỗi khi phát hiện bản mới và **luôn bật lại mỗi lần mở/quay lại app** (`promptNonce`) cho đến khi cập nhật xong.

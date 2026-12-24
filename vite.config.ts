@@ -54,10 +54,18 @@ export default defineConfig(({ mode }) => ({
           { name: "Ghi chi tiêu", url: "/?add=expense" },
           { name: "Ghi thu nhập", url: "/?add=income" },
         ],
+        // Hiện trong bảng chia sẻ của điện thoại khi gửi ảnh; public/share-target.js nhận.
+        share_target: {
+          action: "/share",
+          method: "POST",
+          enctype: "multipart/form-data",
+          params: { files: [{ name: "image", accept: ["image/*"] }] },
+        },
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,woff2}"],
         navigateFallbackDenylist: [/^\/api\//],
+        importScripts: ["share-target.js"],
       },
     }),
   ],

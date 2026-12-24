@@ -1,5 +1,6 @@
 package com.aithss.tuinho;
 
+import android.content.Intent;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;
@@ -14,6 +15,9 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(WindowAppearancePlugin.class);
         registerPlugin(SecureAiPlugin.class);
         registerPlugin(ApkUpdaterPlugin.class);
+        registerPlugin(ShareTargetPlugin.class);
+        // Android tạo lại màn hình thì trả đúng intent cũ; ảnh chia sẻ trong đó đã nhận rồi.
+        if (savedInstanceState != null) getIntent().setAction(Intent.ACTION_MAIN);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         background = getPreferences(MODE_PRIVATE).getInt(BACKGROUND, background);
