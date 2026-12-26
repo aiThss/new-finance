@@ -67,7 +67,7 @@ function Tile({ look: [Icon, hue], className = "" }: { look: Look; className?: s
 const lookOf = (category?: Category): Look => (category && categoryLooks[category.name]) || [Tag, 268];
 
 export const CategoryTile = ({ category, className }: { category?: Category; className?: string }) => <Tile look={lookOf(category)} className={className} />;
-export const AccountTile = ({ type }: { type: AccountType }) => <Tile look={accountLooks[type]} />;
+export const AccountTile = ({ type, className }: { type: AccountType; className?: string }) => <Tile look={accountLooks[type]} className={className} />;
 export function TransactionTile({ t, category }: { t: Transaction; category?: Category }) {
   if (t.type === "transfer") return <Tile look={[ArrowLeftRight, 220]} />;
   if (t.type === "adjustment") return <Tile look={[Scale, 70]} />;

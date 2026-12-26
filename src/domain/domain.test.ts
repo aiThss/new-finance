@@ -3,9 +3,10 @@ import { accountBalances, cashFlow, openingForDesiredBalance, totalBalance } fro
 import { budgetStatus, visibleBudgets } from "./budgets";
 import { buildClose, closeLines, closeTotals, inferIncome } from "./daily-close";
 import { addMonths, composeIso, dayOf, daysLeftInMonth, isDayKey, localIso, monthEnd, timeOf, weekRange } from "./dates";
+import { debtsAttention, debtSummary, defaultStartCycle, dueDateFor, latestClosedCycle, statementDateFor } from "./debts";
 import { anchorFor, confirmProblem, isDue, nextOccurrence } from "./recurring";
 import { balanceHistory, inPeriod, monthlyFlow, NO_MERCHANT, periodProblem, presetPeriod, reportMonths, spendingByCategory, topMerchants } from "./reports";
-import type { Account, Budget, Category, RecurringRule, Transaction } from "./schema";
+import type { Account, Budget, Category, Debt, RecurringRule, Transaction } from "./schema";
 import { transactionSchema } from "./schema";
 import { emptyFilters, filterTransactions, groupByDay, queryMatcher, quickRange, rankCategories, sortNewest } from "./transactions";
 
@@ -231,5 +232,94 @@ describe("báo cáo", () => {
     const months = ["2026-01", "2026-02"];
     expect(balanceHistory(accounts, list, months).map((p) => p.balance)).toEqual([180, 180]);
     expect(balanceHistory(accounts, list, months, "z").map((p) => p.balance)).toEqual([50, 80]);
+  });
+});
+
+describe("trả nợ", () => {
+  const spay = (over: Partial<Debt> = {}): Debt => ({
+    id: "d-spay",
+    name: "SPayLater",
+    kind: "billing",
+    statementDay: 24,
+    dueDay: 10,
+    startCycle: "2026-12",
+    statements: [],
+    archived: false,
+    createdAt: at,
+    updatedAt: at,
+    ...over,
+  });
+
+  it("tính ngày chốt, hạn trả tháng sau/cùng tháng và kẹp cuối tháng", () => {
+    expect(statementDateFor("2026-12", 24)).toBe("2026-12-24");
+    expect(dueDateFor("2026-12", 24, 10)).toBe("2027-01-10");
+    expect(dueDateFor("2026-12", 5, 20)).toBe("2026-12-20");
+    expect(statementDateFor("2026-02", 31)).toBe("2026-02-28");
+    expect(statementDateFor("2024-02", 31)).toBe("2024-02-29");
+    expect(latestClosedCycle(24, "2026-12-23")).toBe("2026-11");
+    expect(latestClosedCycle(24, "2026-12-24")).toBe("2026-12");
+  });
+
+  it("chọn kỳ bắt đầu hợp lý theo ngày tạo khoản trả sau", () => {
+    expect(defaultStartCycle(24, 10, "2026-12-26")).toBe("2026-12");
+    expect(defaultStartCycle(24, 10, "2026-12-05")).toBe("2026-11");
+    expect(defaultStartCycle(24, 10, "2026-12-20")).toBe("2026-12");
+  });
+
+  it("SPayLater chốt sau ngày 24: nhắc chốt số, trả một phần, tất toán và chờ kỳ sau", () => {
+    const d0 = spay();
+    expect(debtSummary(d0, [], "2026-12-20").state).toBe("waiting_statement");
+    const need = debtSummary(d0, [], "2026-12-26");
+    expect(need.state).toBe("needs_statement");
+    expect(need.billing?.pendingStatementCycles.map((c) => c.cycle)).toEqual(["2026-12"]);
+
+    const d1 = spay({ statements: [{ cycle: "2026-12", amountMinor: 1_850_000, updatedAt: at }] });
+    const partial = tx({ amountMinor: 1_000_000, debtId: d1.id, debtCycle: "2026-12" });
+    const afterPartial = debtSummary(d1, [partial], "2026-12-28");
+    expect([afterPartial.state, afterPartial.remainingMinor]).toEqual(["open", 850_000]);
+    expect(debtSummary(d1, [partial], "2027-01-08").state).toBe("due_soon");
+    expect(debtSummary(d1, [partial], "2027-01-11").state).toBe("overdue");
+
+    const rest = tx({ amountMinor: 850_000, debtId: d1.id, debtCycle: "2026-12" });
+    const paid = debtSummary(d1, [partial, rest], "2027-01-09");
+    expect([paid.state, paid.remainingMinor, paid.billing?.nextStatementDay]).toEqual(["waiting_statement", 0, "2027-01-24"]);
+    // Đã sang 24/01 -> tự nhắc chốt số kỳ mới.
+    expect(debtSummary(d1, [partial, rest], "2027-01-24").state).toBe("needs_statement");
+  });
+
+  it("chốt 0đ khi không phát sinh và ưu tiên báo quá hạn kỳ cũ", () => {
+    const zero = spay({ statements: [{ cycle: "2026-12", amountMinor: 0, updatedAt: at }] });
+    expect(debtSummary(zero, [], "2026-12-26").state).toBe("waiting_statement");
+
+    const oldUnpaid = spay({
+      startCycle: "2026-11",
+      statements: [{ cycle: "2026-11", amountMinor: 500_000, updatedAt: at }],
+    });
+    const summary = debtSummary(oldUnpaid, [tx({ amountMinor: 200_000, debtId: oldUnpaid.id, debtCycle: "2026-11" })], "2026-12-26");
+    expect([summary.state, summary.remainingMinor]).toEqual(["overdue", 300_000]);
+    expect(summary.billing?.pendingStatementCycles.map((c) => c.cycle)).toEqual(["2026-12"]);
+  });
+
+  it("nợ cố định theo dõi tiến độ, quá hạn và tổng hợp cảnh báo", () => {
+    const loan: Debt = {
+      id: "d-loan",
+      name: "Nợ Minh",
+      kind: "loan",
+      principalMinor: 5_000_000,
+      dueDate: "2026-12-28",
+      statements: [],
+      archived: false,
+      createdAt: at,
+      updatedAt: at,
+    };
+    const p1 = tx({ amountMinor: 2_000_000, debtId: loan.id });
+    const s1 = debtSummary(loan, [p1], "2026-12-26");
+    expect([s1.state, s1.remainingMinor, s1.loan?.percent]).toEqual(["due_soon", 3_000_000, 40]);
+
+    const sDone = debtSummary(loan, [p1, tx({ amountMinor: 3_000_000, debtId: loan.id })], "2026-12-26");
+    expect([sDone.state, sDone.remainingMinor]).toEqual(["paid", 0]);
+
+    const att = debtsAttention([spay(), loan], [p1], "2026-12-26");
+    expect([att.totalRemainingMinor, att.needsStatement.length, att.dueSoon.length, att.urgent.length]).toEqual([3_000_000, 1, 1, 2]);
   });
 });

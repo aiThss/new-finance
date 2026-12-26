@@ -1,12 +1,21 @@
 # HANDOFF — Túi Nhỏ (`new finance`)
 
 ## Yêu cầu người dùng gần nhất (nguyên văn)
+- [x] "Đọc new-finance và thêm tính năng trả nợ nữa nhé, hiện có mỗi lịch định kì nhưng nợ thì biến động do ví spaylater chốt số sau 24 mỗi tháng. Với cải tiến giao diện lựa chọn option, hiện đang dùng default web/adroid app chứ chưa custom riêng"
 - [x] "bạn đã có kinh nghiệm trong việc add các model api key gemini, add giúp tôi vào prj này với, tham khảo từ check-in-love"
 - [x] "deploy cho tôi luôn đi"
 - [x] "thêm thông báo mỗi khi có bản mới vào app và luôn hiện khi mở app đi, hiện tại phải vào setting check update"
 - [x] "gp + deploy"
 
-## Trạng thái hiện tại (2026-12-25)
+## Trạng thái hiện tại (2026-12-26)
+- **Tính năng Trả nợ hỗ trợ nợ biến động theo kỳ sao kê (SPayLater, ví trả sau, thẻ tín dụng) & nợ cố định**:
+  - Schema & Domain (`src/domain/schema.ts`, `src/domain/debts.ts`): thêm `Debt` với 2 loại `billing` (chốt số hàng tháng theo `statementDay`, hạn trả theo `dueDay`, tự xác định hạn cùng tháng hay tháng sau, lưu lịch sử từng kỳ `statements`) và `loan` (nợ cố định/vay cá nhân, hỗ trợ vay thêm & trả nhiều đợt). Số tiền đã trả và dư nợ còn lại được suy dẫn trực tiếp từ lịch sử giao dịch thực tế (`debtId`, `debtCycle`), nên sửa hoặc xóa/khôi phục giao dịch trong Thùng rác sẽ tự cập nhật lại dư nợ.
+  - Database & Backup (`src/db/db.ts`, `src/db/repo.ts`, `src/domain/backup.ts`): nâng Dexie lên `version(2)` thêm bảng `debts` và index `debtId` trên `transactions`; hỗ trợ trả nợ ghi Chi tiêu (`expense`) hoặc Chuyển tiền (`transfer`) khi liên kết ví tín dụng để tránh tính chi 2 lần; tương thích ngược tệp sao lưu cũ chưa có `debts`.
+  - Giao diện (`src/screens/Debts.tsx`, `src/screens/Home.tsx`, `src/screens/More.tsx`, `src/screens/Settings.tsx`, `src/screens/TransactionForm.tsx`): thêm màn `/tra-no`, preset nhanh `SPayLater (chốt 24 · hạn 10)`, nhắc chốt số sau ngày chốt trên Trang chủ & mục Thêm, hỗ trợ chốt 0₫ nếu không phát sinh, trả một phần/tất toán, xem lịch sử từng kỳ sao kê & lịch sử giao dịch trả nợ.
+- **Custom Option Picker thay thế `<select>` mặc định của Web & Android (`src/ui/SelectField.tsx`, `src/ui/overlays.tsx`)**:
+  - Thay toàn bộ thẻ `<select>` native bằng `SelectField` tùy chỉnh (Mobile trượt từ dưới lên vừa tầm ngón cái kèm kéo để đóng, Desktop dạng hộp chọn điều hướng đủ bàn phím, tự hiện ô tìm kiếm tiếng Việt không dấu khi >= 8 mục, hiển thị icon danh mục/tài khoản và số dư ví, tích hợp nút Back Android qua `pushOverlayDismiss`).
+  - Thêm `DayOfMonthField` dạng lưới lịch 7 cột (1–31) cho ngày chốt số và ngày hạn trả.
+  - Đã nâng cấp toàn bộ các màn hình đang dùng `SelectField`: `Recurring.tsx`, `Transactions.tsx`, `Budgets.tsx`, `Reports.tsx`, `Debts.tsx`.
 - **Nhận ảnh từ bảng chia sẻ Android & PWA Share Target (v1.2.7)**:
   - Android: thêm `ACTION_SEND` (`image/*`) trong `AndroidManifest.xml`, đăng ký `ShareTargetPlugin.java` trong `MainActivity.java` (copy ảnh từ `content://` vào cache tạm `shared/`, chặn authority nội bộ & ảnh quá 15MB, tự dọn sau khi web đọc) và nối sự kiện trong `src/native.ts`.
   - PWA: khai báo `share_target` (`POST /share`) trong `vite.config.ts`, thêm `public/share-target.js` nhận file vào Cache Storage `tui-nho-share` rồi chuyển hướng `/?share=1`, và đọc ở `src/main.tsx` qua `receivePwaShare()` (`src/share/incoming.ts` + unit test `src/share/incoming.test.ts`).

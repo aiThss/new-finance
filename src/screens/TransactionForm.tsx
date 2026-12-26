@@ -56,7 +56,7 @@ const nowParts = () => {
 };
 
 function TransactionForm({ edit, preset, onSaved, onApply }: FormOptions) {
-  const { accounts, activeAccounts, categories, transactions, settings, balances, accountById } = useData();
+  const { accounts, activeAccounts, categories, transactions, settings, balances, accountById, debtById } = useData();
   const { close } = useSheet();
 
   const [initial] = useState(() => {
@@ -277,6 +277,12 @@ function TransactionForm({ edit, preset, onSaved, onApply }: FormOptions) {
           <Button kind="danger" className="w-full" icon={<Trash2 />} onClick={() => trashWithUndo(edit).then(close, () => {})}>
             Xóa giao dịch
           </Button>
+        )}
+        {edit?.debtId && debtById.get(edit.debtId) && (
+          <Notice>
+            Khoản trả nợ cho <strong className="font-semibold">{debtById.get(edit.debtId)!.name}</strong>
+            {edit.debtCycle ? ` (kỳ ${Number(edit.debtCycle.slice(5, 7))}/${edit.debtCycle.slice(0, 4)})` : ""}. Sửa hoặc xóa sẽ tự cập nhật lại số nợ còn lại.
+          </Notice>
         )}
         {edit?.accountId && accountById.get(edit.accountId)?.archived && <Notice>Ví của giao dịch này đã lưu trữ. Bạn vẫn sửa được giao dịch cũ.</Notice>}
       </SheetBody>

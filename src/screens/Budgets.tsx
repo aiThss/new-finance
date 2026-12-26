@@ -14,7 +14,7 @@ import { emptyMoney, MoneyField, moneyText } from "@/ui/MoneyField";
 import { MonthStepper } from "@/ui/MonthStepper";
 import { notify, notifyError } from "@/ui/notify";
 import { confirm, openSheet, SheetBody, SheetFooter, useDirty, useSheet } from "@/ui/overlays";
-import { Button, EmptyState, IconButton, Money, Screen, SelectField, TextField } from "@/ui/parts";
+import { Button, EmptyState, IconButton, Money, Screen, SelectField, TextField, type SelectOption } from "@/ui/parts";
 import { Toggle } from "@/ui/Toggle";
 
 const looks: Record<BudgetState, { icon: LucideIcon; text: string; bar: string }> = {
@@ -107,6 +107,12 @@ function BudgetForm({ edit, month }: { edit?: Budget; month: string }) {
   const options = rankCategories(categories, transactions, "expense");
   const archived = categories.find((c) => c.id === form.categoryId && c.archived);
   const placeholder = categories.find((c) => c.id === form.categoryId)?.name ?? "Tất cả chi tiêu";
+  const smallTile = "!size-8 !rounded-[10px] [&>svg]:!size-4";
+  const categoryOptions: SelectOption[] = [
+    { value: "", label: "Tất cả chi tiêu", description: "Tính trên toàn bộ các khoản chi trong tháng", dividerAfter: true },
+    ...(archived ? [{ value: archived.id, label: archived.name, description: "Đã lưu trữ", icon: <CategoryTile category={archived} className={smallTile} /> }] : []),
+    ...options.map((c) => ({ value: c.id, label: c.name, icon: <CategoryTile category={c} className={smallTile} /> })),
+  ];
 
   async function save() {
     let amountMinor = 0;
@@ -138,15 +144,7 @@ function BudgetForm({ edit, month }: { edit?: Budget; month: string }) {
     <>
       <SheetBody>
         <MoneyField hero label="Hạn mức mỗi tháng (₫)" value={form.amount} onChange={(amount) => set({ amount })} error={errors.amountMinor} suggest autoFocus={!edit} />
-        <SelectField label="Áp dụng cho" value={form.categoryId} onChange={(categoryId) => set({ categoryId })} error={errors.categoryId}>
-          <option value="">Tất cả chi tiêu</option>
-          {archived && <option value={archived.id}>{archived.name} (lưu trữ)</option>}
-          {options.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField label="Áp dụng cho" value={form.categoryId} onChange={(categoryId) => set({ categoryId })} options={categoryOptions} error={errors.categoryId} />
         <TextField label="Tên ngân sách" value={form.name} onChange={(name) => set({ name })} placeholder={placeholder} error={errors.name} maxLength={80} />
         <div role="group" aria-label="Tháng bắt đầu" className="flex flex-col gap-2">
           <p className="text-[14px] font-medium">Bắt đầu từ</p>

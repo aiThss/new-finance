@@ -138,18 +138,7 @@ export function TextField({ label, error, hint, optional, onChange, className = 
     </Field>
   );
 }
-type SelectProps = Omit<ComponentProps<"select">, "onChange"> & { label: string; error?: string; hint?: ReactNode; optional?: boolean; onChange: (value: string) => void };
-export function SelectField({ label, error, hint, optional, onChange, children, ...rest }: SelectProps) {
-  return (
-    <Field label={label} error={error} hint={hint} optional={optional}>
-      {(a11y) => (
-        <select {...a11y} className="control" onChange={(e) => onChange(e.target.value)} {...rest}>
-          {children}
-        </select>
-      )}
-    </Field>
-  );
-}
+export { DayOfMonthField, SelectField, type SelectOption } from "./SelectField";
 
 type Choice = { value: string; label: ReactNode; icon?: ReactNode; detail?: ReactNode };
 /** Nhóm lựa chọn dạng thẻ bấm. Dùng radio thật nên bàn phím và trình đọc màn hình chạy sẵn. */

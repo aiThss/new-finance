@@ -5,6 +5,7 @@ import {
   accountSchema,
   budgetSchema,
   categorySchema,
+  debtSchema,
   recurringSchema,
   settingsSchema,
   transactionSchema,
@@ -25,6 +26,7 @@ export const backupSchema = z.object({
   transactions: z.array(transactionSchema),
   budgets: z.array(budgetSchema),
   recurring: z.array(recurringSchema),
+  debts: z.array(debtSchema).optional().default([]),
   settings: settingsSchema,
 });
 export type Backup = z.infer<typeof backupSchema>;
@@ -37,6 +39,7 @@ const TABLES = {
   transactions: "giao dịch",
   budgets: "ngân sách",
   recurring: "lịch định kỳ",
+  debts: "khoản nợ",
 } as const;
 
 /** Đọc và kiểm tra toàn bộ tệp sao lưu: cấu trúc, ID trùng, tham chiếu giữa các bảng. */
@@ -67,10 +70,12 @@ export function parseBackup(text: string): Backup {
 
   const accounts = new Set(backup.accounts.map((a) => a.id));
   const categories = new Map(backup.categories.map((c) => [c.id, c.type]));
+  const debts = new Set(backup.debts.map((d) => d.id));
   for (const t of backup.transactions) {
     const refs = t.type === "transfer" ? [t.fromAccountId, t.toAccountId] : [t.accountId];
     if (refs.some((id) => !id || !accounts.has(id))) throw new BackupError(`Giao dịch "${t.title}" trỏ tới tài khoản không tồn tại.`);
     if (t.categoryId && categories.get(t.categoryId) !== t.type) throw new BackupError(`Giao dịch "${t.title}" có danh mục không tồn tại hoặc sai loại.`);
+    if (t.debtId && !debts.has(t.debtId)) throw new BackupError(`Giao dịch "${t.title}" trỏ tới khoản nợ không tồn tại.`);
   }
   for (const { transactionTemplate: t } of backup.recurring) {
     if (!accounts.has(t.accountId)) throw new BackupError(`Lịch định kỳ "${t.title}" trỏ tới tài khoản không tồn tại.`);
@@ -78,6 +83,11 @@ export function parseBackup(text: string): Backup {
   }
   for (const b of backup.budgets) {
     if (b.categoryId && categories.get(b.categoryId) !== "expense") throw new BackupError(`Ngân sách "${b.name}" phải trỏ tới một danh mục chi tiêu.`);
+  }
+  for (const d of backup.debts) {
+    if (d.payFromAccountId && !accounts.has(d.payFromAccountId)) throw new BackupError(`Khoản nợ "${d.name}" trỏ tới ví thanh toán không tồn tại.`);
+    if (d.linkedAccountId && !accounts.has(d.linkedAccountId)) throw new BackupError(`Khoản nợ "${d.name}" trỏ tới ví liên kết không tồn tại.`);
+    if (d.categoryId && categories.get(d.categoryId) !== "expense") throw new BackupError(`Khoản nợ "${d.name}" phải trỏ tới một danh mục chi tiêu.`);
   }
   try {
     accountBalances(backup.accounts, backup.transactions);

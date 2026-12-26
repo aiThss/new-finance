@@ -82,11 +82,21 @@ function dropSheet(id: number) {
 
 const openSheets = () => sheets.filter((s) => !s.closing);
 let customDismiss: (() => void) | undefined;
+const dismissStack: (() => void)[] = [];
 /** Cho phép hộp thoại toàn cục (vd: thông báo cập nhật) nhận nút Back trên Android. */
 export function registerOverlayDismiss(dismiss?: () => void) {
   customDismiss = dismiss;
 }
-export const hasOverlay = () => asking || Boolean(customDismiss) || openSheets().length > 0;
+/** Đẩy lớp phủ tạm (vd: bảng chọn option) lên trên cùng để nhận Back Android và Escape trước Sheet. */
+export function pushOverlayDismiss(dismiss: () => void): () => void {
+  dismissStack.push(dismiss);
+  return () => {
+    const index = dismissStack.lastIndexOf(dismiss);
+    if (index >= 0) dismissStack.splice(index, 1);
+  };
+}
+export const hasDismissOverlay = () => dismissStack.length > 0 || Boolean(customDismiss);
+export const hasOverlay = () => asking || hasDismissOverlay() || openSheets().length > 0;
 const hasForm = () => sheets.some((s) => s.form);
 export const useFormOpen = () => useSyncExternalStore(subscribe, hasForm);
 
@@ -94,6 +104,11 @@ export const useFormOpen = () => useSyncExternalStore(subscribe, hasForm);
 export function closeTopOverlay(): boolean {
   if (asking) {
     ask.controller.close();
+    return true;
+  }
+  const topDismiss = dismissStack.at(-1);
+  if (topDismiss) {
+    topDismiss();
     return true;
   }
   if (customDismiss) {
@@ -166,7 +181,7 @@ function SheetFrame({ entry }: { entry: SheetEntry }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented || asking || openSheets().at(-1)?.id !== id) return;
+      if (e.key !== "Escape" || e.defaultPrevented || asking || hasDismissOverlay() || openSheets().at(-1)?.id !== id) return;
       e.preventDefault();
       void request();
     };

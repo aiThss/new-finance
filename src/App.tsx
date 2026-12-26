@@ -24,6 +24,7 @@ const loaders = {
   categories: () => import("./screens/Categories").then((m) => ({ default: m.Categories })),
   budgets: () => import("./screens/Budgets").then((m) => ({ default: m.Budgets })),
   recurring: () => import("./screens/Recurring").then((m) => ({ default: m.Recurring })),
+  debts: () => import("./screens/Debts").then((m) => ({ default: m.Debts })),
   reports: () => import("./screens/Reports").then((m) => ({ default: m.Reports })),
   assistant: () => import("./screens/Assistant").then((m) => ({ default: m.Assistant })),
   settings: () => import("./screens/Settings").then((m) => ({ default: m.Settings })),
@@ -38,6 +39,7 @@ const routes: Record<Path, ComponentType> = {
   "/danh-muc": lazy(loaders.categories),
   "/ngan-sach": lazy(loaders.budgets),
   "/dinh-ky": lazy(loaders.recurring),
+  "/tra-no": lazy(loaders.debts),
   "/tro-ly": lazy(loaders.assistant),
   "/cai-dat": lazy(loaders.settings),
 };

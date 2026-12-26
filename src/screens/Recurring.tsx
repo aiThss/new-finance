@@ -6,15 +6,15 @@ import { repo } from "@/db/repo";
 import { formatDay } from "@/domain/dates";
 import { parseMoney, type MoneyError } from "@/domain/money";
 import { isDue } from "@/domain/recurring";
-import { fieldErrors, frequencies, frequencyLabels, type CategoryType, type Frequency, type RecurringRule } from "@/domain/schema";
+import { accountTypeLabels, fieldErrors, frequencies, frequencyLabels, type CategoryType, type Frequency, type RecurringRule } from "@/domain/schema";
 import { rankCategories } from "@/domain/transactions";
 import { haptic } from "@/lib/platform";
 import { useData } from "@/ui/data";
-import { CategoryTile } from "@/ui/icons";
+import { AccountTile, CategoryTile } from "@/ui/icons";
 import { emptyMoney, MoneyField, moneyText } from "@/ui/MoneyField";
 import { notify, notifyError } from "@/ui/notify";
 import { confirm, openSheet, SheetBody, SheetFooter, useDirty, useSheet } from "@/ui/overlays";
-import { Button, Choices, EmptyState, IconButton, Money, Notice, Screen, Section, SelectField, TextField } from "@/ui/parts";
+import { Button, Choices, EmptyState, IconButton, Money, Notice, Screen, Section, SelectField, TextField, type SelectOption } from "@/ui/parts";
 import { Toggle } from "@/ui/Toggle";
 import { RowGroup } from "./TransactionRow";
 
@@ -98,7 +98,7 @@ function RuleRow({ rule, due = false }: { rule: RecurringRule; due?: boolean }) 
 }
 
 function RecurringForm({ edit }: { edit?: RecurringRule }) {
-  const { activeAccounts, categories, transactions, settings, today } = useData();
+  const { activeAccounts, categories, transactions, settings, balances, today } = useData();
   const { close } = useSheet();
   const t = edit?.transactionTemplate;
   const [initial] = useState(() => ({
@@ -122,6 +122,19 @@ function RecurringForm({ edit }: { edit?: RecurringRule }) {
   const options = rankCategories(categories, transactions, form.type);
   const kept = categories.find((c) => c.id === form.categoryId && c.archived);
   const placeholder = categories.find((c) => c.id === form.categoryId)?.name;
+  const smallTile = "!size-8 !rounded-[10px] [&>svg]:!size-4";
+  const categoryOptions: SelectOption[] = [
+    { value: "", label: "Không chọn", dividerAfter: true },
+    ...(kept ? [{ value: kept.id, label: kept.name, description: "Đã lưu trữ", icon: <CategoryTile category={kept} className={smallTile} /> }] : []),
+    ...options.map((c) => ({ value: c.id, label: c.name, icon: <CategoryTile category={c} className={smallTile} /> })),
+  ];
+  const accountOptions: SelectOption[] = activeAccounts.map((a) => ({
+    value: a.id,
+    label: a.name,
+    description: accountTypeLabels[a.type],
+    icon: <AccountTile type={a.type} className={smallTile} />,
+    trailing: <Money value={balances.get(a.id) ?? 0} />,
+  }));
 
   async function save() {
     let amountMinor = 0;
@@ -175,23 +188,8 @@ function RecurringForm({ edit }: { edit?: RecurringRule }) {
         />
         <MoneyField hero label="Số tiền mỗi kỳ (₫)" value={form.amount} onChange={(amount) => set({ amount })} error={errors.amountMinor} suggest autoFocus={!edit} />
         <TextField label="Nội dung" value={form.title} onChange={(title) => set({ title })} error={errors.title} placeholder={placeholder ?? "Ví dụ: Tiền nhà"} maxLength={160} />
-        <SelectField label="Danh mục" optional value={form.categoryId} onChange={(categoryId) => set({ categoryId })} error={errors.categoryId}>
-          <option value="">Không chọn</option>
-          {kept && <option value={kept.id}>{kept.name} (lưu trữ)</option>}
-          {options.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField label="Tài khoản" value={form.accountId} onChange={(accountId) => set({ accountId })} error={errors.accountId}>
-          {!form.accountId && <option value="">Chọn tài khoản</option>}
-          {activeAccounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField label="Danh mục" optional value={form.categoryId} onChange={(categoryId) => set({ categoryId })} options={categoryOptions} error={errors.categoryId} />
+        <SelectField label="Tài khoản" value={form.accountId} onChange={(accountId) => set({ accountId })} options={accountOptions} placeholder="Chọn tài khoản" error={errors.accountId} />
         <div className="flex items-end gap-3">
           <div className="w-28 shrink-0">
             <TextField label="Lặp mỗi" type="number" inputMode="numeric" min={1} max={120} value={form.interval} onChange={(interval) => set({ interval })} aria-invalid={errors.interval ? true : undefined} />

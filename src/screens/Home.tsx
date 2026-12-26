@@ -1,9 +1,10 @@
-import { ArrowDownRight, ArrowUpRight, BellRing, ChevronRight, ClipboardCheck, Eye, EyeOff, NotebookPen, WalletMinimal } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, BellRing, ChevronRight, ClipboardCheck, CreditCard, Eye, EyeOff, NotebookPen, WalletMinimal } from "lucide-react";
 import { useMemo } from "react";
 import { GlassButton } from "@/components/liquid-glass";
 import { cashFlow, totalBalance } from "@/domain/balance";
 import { isCloseOf } from "@/domain/daily-close";
-import { addMonths, formatMonth, monthOf } from "@/domain/dates";
+import { addMonths, formatDay, formatMonth, monthOf } from "@/domain/dates";
+import { debtsAttention, shortCycle } from "@/domain/debts";
 import { isDue } from "@/domain/recurring";
 import { togglePrivacy, useData } from "@/ui/data";
 import { notifyError } from "@/ui/notify";
@@ -32,7 +33,7 @@ const Stitches = () => (
 );
 
 export function Home() {
-  const { ready, today, settings, masked, activeAccounts, transactions, recurring, balances } = useData();
+  const { ready, today, settings, masked, activeAccounts, transactions, recurring, debts, balances } = useData();
   const month = today.slice(0, 7);
   const flow = useMemo(() => {
     const previous = addMonths(month, -1);
@@ -43,6 +44,32 @@ export function Home() {
   }, [transactions, month]);
   const closed = useMemo(() => transactions.some((t) => isCloseOf(t, today)), [transactions, today]);
   const due = recurring.filter((r) => isDue(r, today));
+  const debtInfo = useMemo(() => debtsAttention(debts, transactions, today), [debts, transactions, today]);
+  const debtBanner = useMemo(() => {
+    if (!debtInfo.urgent.length) return null;
+    const isDanger = debtInfo.overdue.length > 0;
+    if (debtInfo.urgent.length > 1) {
+      return {
+        danger: isDanger,
+        text: isDanger
+          ? `${debtInfo.overdue.length} khoản nợ quá hạn, ${debtInfo.urgent.length} khoản cần xử lý`
+          : `${debtInfo.urgent.length} khoản nợ cần chốt số hoặc sắp đến hạn`,
+      };
+    }
+    const item = debtInfo.urgent[0];
+    if (item.state === "overdue") return { danger: true, text: `${item.debt.name} đã quá hạn thanh toán` };
+    if (item.state === "needs_statement" && item.billing) {
+      return {
+        danger: false,
+        text: `${item.debt.name} đã chốt ngày ${item.debt.statementDay} — cập nhật số kỳ ${shortCycle(item.billing.focusCycle.cycle)}`,
+      };
+    }
+    const dueDate = item.billing ? item.billing.focusCycle.dueDate : item.loan?.dueDate;
+    return {
+      danger: false,
+      text: `${item.debt.name} sắp đến hạn${dueDate ? ` (${formatDay(dueDate)})` : ""}`,
+    };
+  }, [debtInfo]);
   // Sổ còn trống: ẩn bảng tháng để nút tạo ví hiện ngay, không phải cuộn.
   const fresh = ready && !activeAccounts.length && !transactions.length;
   const change = flow.current.expense - flow.previous.expense;
@@ -98,6 +125,18 @@ export function Home() {
               <span className="flex-1 font-medium">
                 {due.length === 1 ? `${due[0].transactionTemplate.title} đã đến hạn` : `${due.length} khoản định kỳ đã đến hạn`}
               </span>
+              <ChevronRight aria-hidden className="size-5 shrink-0" />
+            </button>
+          )}
+
+          {debtBanner && (
+            <button
+              type="button"
+              onClick={() => navigate("/tra-no")}
+              className={`press flex items-center gap-3 rounded-[20px] px-4 py-3.5 text-left ${debtBanner.danger ? "bg-danger-soft text-danger" : "bg-warn-soft text-warn"}`}
+            >
+              <CreditCard aria-hidden className="size-5 shrink-0" />
+              <span className="flex-1 font-medium">{debtBanner.text}</span>
               <ChevronRight aria-hidden className="size-5 shrink-0" />
             </button>
           )}

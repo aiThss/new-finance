@@ -4,7 +4,7 @@ import { db } from "@/db/db";
 import { byOrder, repo } from "@/db/repo";
 import { accountBalances } from "@/domain/balance";
 import { dayKey, type DayKey } from "@/domain/dates";
-import { defaultSettings, type Account, type Budget, type Category, type RecurringRule, type Settings, type Transaction } from "@/domain/schema";
+import { defaultSettings, type Account, type Budget, type Category, type Debt, type RecurringRule, type Settings, type Transaction } from "@/domain/schema";
 import { sortNewest } from "@/domain/transactions";
 
 type Data = {
@@ -21,9 +21,11 @@ type Data = {
   trash: Transaction[];
   budgets: Budget[];
   recurring: RecurringRule[];
+  debts: Debt[];
   balances: ReadonlyMap<string, number>;
   accountById: ReadonlyMap<string, Account>;
   categoryById: ReadonlyMap<string, Category>;
+  debtById: ReadonlyMap<string, Debt>;
 };
 
 const DataContext = createContext<Data | null>(null);
@@ -59,6 +61,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const transactionRows = useLiveQuery(() => db.transactions.toArray());
   const budgets = useLiveQuery(() => db.budgets.toArray());
   const recurring = useLiveQuery(() => db.recurring.toArray());
+  const debts = useLiveQuery(() => db.debts.toArray());
 
   const settings = useMemo(() => ({ ...defaultSettings, ...settingsRow }), [settingsRow]);
   const accounts = useMemo(() => (accountRows ?? []).toSorted(byOrder), [accountRows]);
@@ -73,7 +76,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<Data>(
     () => ({
-      ready: Boolean(settingsRow !== undefined && accountRows && categories && transactionRows && budgets && recurring),
+      ready: Boolean(settingsRow !== undefined && accountRows && categories && transactionRows && budgets && recurring && debts),
       today,
       settings,
       masked: settingsRow ? settings.privacy : true,
@@ -83,11 +86,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...history,
       budgets: (budgets ?? []).toSorted((a, b) => a.name.localeCompare(b.name, "vi")),
       recurring: (recurring ?? []).toSorted((a, b) => a.nextDate.localeCompare(b.nextDate)),
+      debts: (debts ?? []).toSorted((a, b) => a.name.localeCompare(b.name, "vi")),
       balances,
       accountById: byId(accounts),
       categoryById: byId(categories ?? []),
+      debtById: byId(debts ?? []),
     }),
-    [settingsRow, accountRows, categories, transactionRows, budgets, recurring, today, settings, accounts, history, balances],
+    [settingsRow, accountRows, categories, transactionRows, budgets, recurring, debts, today, settings, accounts, history, balances],
   );
   useTheme(settingsRow ? settings.theme : undefined);
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;

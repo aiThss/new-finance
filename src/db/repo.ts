@@ -1,12 +1,15 @@
 import { accountBalances, openingForDesiredBalance } from "../domain/balance";
 import type { Backup } from "../domain/backup";
 import { buildClose, type CloseEntry } from "../domain/daily-close";
-import { composeIso, localIso, type DayKey } from "../domain/dates";
+import { composeIso, localIso, type DayKey, type MonthKey } from "../domain/dates";
+import { debtPaymentTitle } from "../domain/debts";
 import { anchorFor, confirmProblem, nextOccurrence, occurrenceKey } from "../domain/recurring";
 import {
   accountSchema,
   budgetSchema,
   categorySchema,
+  debtSchema,
+  debtStatementSchema,
   defaultSettings,
   recurringSchema,
   settingsSchema,
@@ -14,6 +17,7 @@ import {
   type Account,
   type Budget,
   type Category,
+  type Debt,
   type RecurringRule,
   type Settings,
   type Transaction,
@@ -30,6 +34,21 @@ function compact<T extends object>(value: T): T {
 
 export type TransactionDraft = Omit<Transaction, "id" | "createdAt" | "updatedAt" | "deletedAt"> & { id?: string };
 export type AccountDraft = Pick<Account, "name" | "type"> & { id?: string; balance: number };
+export type DebtDraft = Omit<Debt, "id" | "statements" | "archived" | "createdAt" | "updatedAt"> & {
+  id?: string;
+  archived?: boolean;
+};
+export type DebtPaymentDraft = {
+  debtId: string;
+  amountMinor: number;
+  fromAccountId: string;
+  toAccountId?: string;
+  categoryId?: string;
+  cycle?: MonthKey;
+  title?: string;
+  note?: string;
+  occurredAt?: string;
+};
 
 export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
   const now = () => localIso(clock());
@@ -58,11 +77,13 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
         if (draft.id && !previous) throw new RepoError("Giao dịch không còn tồn tại.");
         const next = transactionSchema.parse(
           compact({
-            // Liên kết với lịch định kỳ và lần chốt sổ không mất khi sửa giao dịch.
+            // Liên kết với lịch định kỳ, lần chốt sổ và khoản nợ không mất khi sửa giao dịch.
             recurringRuleId: previous?.recurringRuleId,
             recurringOccurrence: previous?.recurringOccurrence,
             dailyCloseKey: previous?.dailyCloseKey,
             dailyCloseRole: previous?.dailyCloseRole,
+            debtId: previous?.debtId,
+            debtCycle: previous?.debtCycle,
             ...draft,
             id: previous?.id ?? newId(),
             createdAt: previous?.createdAt ?? now(),
@@ -142,7 +163,7 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
     },
 
     async saveCategory(draft: Pick<Category, "name" | "type"> & { id?: string }): Promise<Category> {
-      return db.transaction("rw", db.categories, db.transactions, db.recurring, db.budgets, async () => {
+      return db.transaction("rw", db.categories, db.transactions, db.recurring, db.budgets, db.debts, async () => {
         const previous = draft.id ? await db.categories.get(draft.id) : undefined;
         if (draft.id && !previous) throw new RepoError("Danh mục không còn tồn tại.");
         const next = categorySchema.parse({ id: previous?.id ?? newId(), name: draft.name, type: draft.type, archived: previous?.archived ?? false });
@@ -160,7 +181,8 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
       return (
         (await db.transactions.where("categoryId").equals(id).count()) > 0 ||
         (await db.recurring.filter((r) => r.transactionTemplate.categoryId === id).count()) > 0 ||
-        (await db.budgets.filter((b) => b.categoryId === id).count()) > 0
+        (await db.budgets.filter((b) => b.categoryId === id).count()) > 0 ||
+        (await db.debts.filter((d) => d.categoryId === id).count()) > 0
       );
     },
 
@@ -204,6 +226,118 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
     },
     async deleteRecurring(id: string) {
       await db.recurring.delete(id);
+    },
+
+    async saveDebt(draft: DebtDraft): Promise<Debt> {
+      return db.transaction("rw", db.debts, db.accounts, db.categories, async () => {
+        const previous = draft.id ? await db.debts.get(draft.id) : undefined;
+        if (draft.id && !previous) throw new RepoError("Khoản nợ không còn tồn tại.");
+        const next = debtSchema.parse(
+          compact({
+            ...draft,
+            id: previous?.id ?? newId(),
+            statements: draft.kind === "billing" ? (previous?.kind === "billing" ? previous.statements : []) : [],
+            ...(draft.kind === "billing"
+              ? { principalMinor: undefined, dueDate: undefined }
+              : { statementDay: undefined, dueDay: undefined, startCycle: undefined }),
+            archived: draft.archived ?? previous?.archived ?? false,
+            createdAt: previous?.createdAt ?? now(),
+            updatedAt: now(),
+          }),
+        );
+        for (const [accId, label] of [
+          [next.payFromAccountId, "ví thanh toán"],
+          [next.linkedAccountId, "ví nợ liên kết"],
+        ] as const) {
+          if (!accId) continue;
+          const account = await db.accounts.get(accId);
+          if (!account) throw new RepoError(`${label[0].toUpperCase()}${label.slice(1)} không còn tồn tại.`);
+          const kept = previous && (previous.payFromAccountId === accId || previous.linkedAccountId === accId);
+          if (account.archived && !kept) throw new RepoError(`${account.name} đã lưu trữ. Chọn tài khoản đang dùng.`);
+        }
+        if (next.categoryId) {
+          const category = await db.categories.get(next.categoryId);
+          if (!category || category.type !== "expense") throw new RepoError("Khoản nợ chỉ dùng danh mục chi tiêu.");
+        }
+        await db.debts.put(next);
+        return next;
+      });
+    },
+
+    /** Chốt hoặc cập nhật số tiền sao kê của một kỳ (vd SPayLater sau ngày 24). */
+    async recordDebtStatement(debtId: string, cycle: MonthKey, amountMinor: number): Promise<Debt> {
+      return db.transaction("rw", db.debts, async () => {
+        const previous = await db.debts.get(debtId);
+        if (!previous) throw new RepoError("Khoản nợ không còn tồn tại.");
+        if (previous.kind !== "billing") throw new RepoError("Chỉ khoản trả sau theo kỳ mới chốt sao kê.");
+        const entry = debtStatementSchema.parse({ cycle, amountMinor, updatedAt: now() });
+        const statements = [...previous.statements.filter((s) => s.cycle !== cycle), entry].sort((a, b) => b.cycle.localeCompare(a.cycle));
+        const next = debtSchema.parse({ ...previous, statements, updatedAt: now() });
+        await db.debts.put(next);
+        return next;
+      });
+    },
+
+    /** Ghi vay thêm vào khoản nợ cố định. */
+    async addDebtPrincipal(debtId: string, deltaMinor: number): Promise<Debt> {
+      return db.transaction("rw", db.debts, async () => {
+        const previous = await db.debts.get(debtId);
+        if (!previous) throw new RepoError("Khoản nợ không còn tồn tại.");
+        if (previous.kind !== "loan") throw new RepoError("Chỉ khoản nợ cố định mới tăng nợ gốc.");
+        if (!Number.isInteger(deltaMinor) || deltaMinor <= 0) throw new RepoError("Số tiền vay thêm phải lớn hơn 0.");
+        const next = debtSchema.parse({ ...previous, principalMinor: (previous.principalMinor ?? 0) + deltaMinor, updatedAt: now() });
+        await db.debts.put(next);
+        return next;
+      });
+    },
+
+    /** Ghi một lần trả nợ vào sổ giao dịch, tự gắn với khoản nợ và kỳ sao kê (nếu có). */
+    async payDebt(draft: DebtPaymentDraft): Promise<Transaction> {
+      return db.transaction("rw", db.debts, db.transactions, db.accounts, db.categories, db.settings, async () => {
+        const debt = await db.debts.get(draft.debtId);
+        if (!debt) throw new RepoError("Khoản nợ không còn tồn tại.");
+        const toAccountId = draft.toAccountId || undefined;
+        const isTransfer = Boolean(toAccountId);
+        const cycle = debt.kind === "billing" ? draft.cycle : undefined;
+        const title = draft.title?.trim() || debtPaymentTitle(debt, cycle);
+        const next = transactionSchema.parse(
+          compact({
+            id: newId(),
+            type: isTransfer ? ("transfer" as const) : ("expense" as const),
+            amountMinor: draft.amountMinor,
+            ...(isTransfer
+              ? { fromAccountId: draft.fromAccountId, toAccountId }
+              : { accountId: draft.fromAccountId, categoryId: draft.categoryId || undefined }),
+            title,
+            note: draft.note?.trim() || undefined,
+            occurredAt: draft.occurredAt ?? now(),
+            debtId: debt.id,
+            debtCycle: cycle,
+            createdAt: now(),
+            updatedAt: now(),
+          }),
+        );
+        await assertRefs(next);
+        await db.transactions.add(next);
+        if (next.type === "expense") await db.settings.update("app", { lastAccountId: next.accountId });
+        return next;
+      });
+    },
+
+    async archiveDebt(id: string, archived: boolean) {
+      await db.debts.update(id, { archived, updatedAt: now() });
+    },
+
+    /** Xóa khoản nợ nhưng giữ nguyên các giao dịch đã trả trong sổ (gỡ liên kết nợ để dữ liệu sạch). */
+    async deleteDebt(id: string) {
+      await db.transaction("rw", db.debts, db.transactions, async () => {
+        await db.debts.delete(id);
+        const linked = await db.transactions.where("debtId").equals(id).toArray();
+        for (const t of linked) {
+          const { debtId: _d, debtCycle: _c, ...rest } = t;
+          await db.transactions.put({ ...rest, updatedAt: now() });
+        }
+      });
     },
 
     /** Ghi một kỳ đã đến hạn và dời lịch sang kỳ sau, trong một transaction nguyên tử. */
@@ -267,6 +401,7 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
           transactions: await db.transactions.toArray(),
           budgets: await db.budgets.toArray(),
           recurring: await db.recurring.toArray(),
+          debts: await db.debts.toArray(),
           settings,
         };
       });
@@ -281,6 +416,7 @@ export function createRepo(db: TuiNhoDb, clock: () => Date = () => new Date()) {
         await db.transactions.bulkAdd(backup.transactions);
         await db.budgets.bulkAdd(backup.budgets);
         await db.recurring.bulkAdd(backup.recurring);
+        await db.debts.bulkAdd(backup.debts);
         await db.settings.add({ key: "app", ...backup.settings, aiConsent: false });
       });
     },

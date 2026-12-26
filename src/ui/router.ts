@@ -12,6 +12,7 @@ export type Path =
   | "/danh-muc"
   | "/ngan-sach"
   | "/dinh-ky"
+  | "/tra-no"
   | "/tro-ly"
   | "/cai-dat";
 

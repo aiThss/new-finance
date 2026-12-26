@@ -3,12 +3,13 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { repo } from "@/db/repo";
 import { cashFlow } from "@/domain/balance";
 import { formatDay, relativeDay } from "@/domain/dates";
-import { transactionTypeLabels, transactionTypes } from "@/domain/schema";
+import { accountTypeLabels, transactionTypeLabels, transactionTypes } from "@/domain/schema";
 import { emptyFilters, filterTransactions, groupByDay, PAGE_SIZE, quickRange, type Filters, type QuickRange } from "@/domain/transactions";
 import { useData } from "@/ui/data";
+import { AccountTile, CategoryTile } from "@/ui/icons";
 import { notify, notifyError } from "@/ui/notify";
 import { openSheet, SheetBody, SheetFooter, useSheet } from "@/ui/overlays";
-import { Button, Choices, EmptyState, IconButton, Money, Screen, SelectField, TextButton, TextField } from "@/ui/parts";
+import { Button, Choices, EmptyState, IconButton, Money, Screen, SelectField, TextButton, TextField, type SelectOption } from "@/ui/parts";
 import { navigate } from "@/ui/router";
 import { openTransactionForm } from "./TransactionForm";
 import { RowGroup, TransactionRow } from "./TransactionRow";
@@ -134,12 +135,32 @@ export function Transactions() {
 }
 
 function FilterSheet({ initial, onApply }: { initial: Filters; onApply: (f: Filters) => void }) {
-  const { accounts, categories } = useData();
+  const { accounts, categories, balances } = useData();
   const { close } = useSheet();
   const [f, set] = useState(initial);
   const patch = (next: Partial<Filters>) => set((old) => ({ ...old, ...next }));
   const wrongRange = Boolean(f.from && f.to && f.from > f.to);
   const usable = categories.filter((c) => f.type === "all" || c.type === f.type).toSorted((a, b) => a.name.localeCompare(b.name, "vi"));
+  const smallTile = "!size-8 !rounded-[10px] [&>svg]:!size-4";
+  const accountOptions: SelectOption[] = [
+    { value: "", label: "Tất cả tài khoản", dividerAfter: true },
+    ...accounts.map((a) => ({
+      value: a.id,
+      label: a.name,
+      description: `${accountTypeLabels[a.type]}${a.archived ? " · lưu trữ" : ""}`,
+      icon: <AccountTile type={a.type} className={smallTile} />,
+      trailing: <Money value={balances.get(a.id) ?? 0} />,
+    })),
+  ];
+  const categoryOptions: SelectOption[] = [
+    { value: "", label: "Tất cả danh mục", dividerAfter: true },
+    ...usable.map((c) => ({
+      value: c.id,
+      label: c.name,
+      description: c.archived ? "Đã lưu trữ" : undefined,
+      icon: <CategoryTile category={c} className={smallTile} />,
+    })),
+  ];
   return (
     <>
       <SheetBody>
@@ -150,24 +171,8 @@ function FilterSheet({ initial, onApply }: { initial: Filters; onApply: (f: Filt
           onChange={(type) => patch({ type: type as Filters["type"], categoryId: "" })}
           options={[{ value: "all", label: "Tất cả" }, ...transactionTypes.map((value) => ({ value, label: transactionTypeLabels[value] }))]}
         />
-        <SelectField label="Tài khoản" value={f.accountId} onChange={(accountId) => patch({ accountId })}>
-          <option value="">Tất cả tài khoản</option>
-          {accounts.map((a) => (
-            <option key={a.id} value={a.id}>
-              {a.name}
-              {a.archived ? " (lưu trữ)" : ""}
-            </option>
-          ))}
-        </SelectField>
-        <SelectField label="Danh mục" value={f.categoryId} onChange={(categoryId) => patch({ categoryId })} disabled={!usable.length}>
-          <option value="">Tất cả danh mục</option>
-          {usable.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-              {c.archived ? " (lưu trữ)" : ""}
-            </option>
-          ))}
-        </SelectField>
+        <SelectField label="Tài khoản" value={f.accountId} onChange={(accountId) => patch({ accountId })} options={accountOptions} />
+        <SelectField label="Danh mục" value={f.categoryId} onChange={(categoryId) => patch({ categoryId })} options={categoryOptions} disabled={!usable.length} />
         <div className="flex gap-3">
           <TextField type="date" label="Từ ngày" value={f.from} onChange={(from) => patch({ from })} />
           <TextField type="date" label="Đến ngày" value={f.to} onChange={(to) => patch({ to })} error={wrongRange ? "Phải sau từ ngày." : undefined} />

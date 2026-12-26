@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { accountBalances } from "../domain/balance";
+import { accountBalances, cashFlow } from "../domain/balance";
 import { BackupError, csvCell, parseBackup, toCsv, type Backup } from "../domain/backup";
+import { debtSummary } from "../domain/debts";
 import type { Account } from "../domain/schema";
 import { TuiNhoDb } from "./db";
 import { createRepo } from "./repo";
@@ -154,11 +155,70 @@ describe("cài đặt", () => {
   });
 });
 
+describe("trả nợ", () => {
+  it("chốt số SPayLater, trả nợ nhiều đợt, xóa và khôi phục giao dịch tự cập nhật dư nợ", async () => {
+    const shopping = await categoryId("Mua sắm");
+    const spay = await repo.saveDebt({
+      name: "SPayLater",
+      kind: "billing",
+      statementDay: 24,
+      dueDay: 10,
+      startCycle: "2026-12",
+      payFromAccountId: bank.id,
+      categoryId: shopping,
+    });
+    const updated = await repo.recordDebtStatement(spay.id, "2026-12", 1_500_000);
+    const p1 = await repo.payDebt({ debtId: spay.id, amountMinor: 600_000, fromAccountId: bank.id, categoryId: shopping, cycle: "2026-12" });
+    expect((await balances()).get(bank.id)).toBe(400_000);
+    expect(debtSummary(updated, await db.transactions.toArray(), "2026-12-26").remainingMinor).toBe(900_000);
+
+    // Xóa mềm giao dịch trả nợ -> dư nợ tự hồi lại 1.500.000đ.
+    await repo.trashTransaction(p1.id);
+    expect(debtSummary(updated, await db.transactions.toArray(), "2026-12-26").remainingMinor).toBe(1_500_000);
+    await repo.restoreTransaction(p1.id);
+    expect(debtSummary(updated, await db.transactions.toArray(), "2026-12-26").remainingMinor).toBe(900_000);
+    expect(await repo.categoryInUse(shopping)).toBe(true);
+  });
+
+  it("liên kết ví tín dụng thì trả nợ ghi chuyển tiền, không tính chi 2 lần", async () => {
+    const credit = await repo.saveAccount({ name: "Ví SPayLater", type: "credit", balance: -800_000 });
+    const spay = await repo.saveDebt({
+      name: "SPayLater",
+      kind: "billing",
+      statementDay: 24,
+      dueDay: 10,
+      startCycle: "2026-12",
+      payFromAccountId: bank.id,
+      linkedAccountId: credit.id,
+    });
+    await repo.recordDebtStatement(spay.id, "2026-12", 800_000);
+    const tx = await repo.payDebt({ debtId: spay.id, amountMinor: 800_000, fromAccountId: bank.id, toAccountId: credit.id, cycle: "2026-12" });
+    expect(tx.type).toBe("transfer");
+    const b = await balances();
+    expect([b.get(bank.id), b.get(credit.id)]).toEqual([200_000, 0]);
+    expect(cashFlow(await db.transactions.toArray()).expense).toBe(0);
+  });
+
+  it("nợ cố định vay thêm và xóa khoản nợ vẫn giữ giao dịch trong sổ", async () => {
+    const loan = await repo.saveDebt({ name: "Nợ Minh", kind: "loan", principalMinor: 2_000_000, payFromAccountId: cash.id });
+    const bigger = await repo.addDebtPrincipal(loan.id, 500_000);
+    expect(bigger.principalMinor).toBe(2_500_000);
+    const pay = await repo.payDebt({ debtId: loan.id, amountMinor: 300_000, fromAccountId: cash.id });
+    await repo.deleteDebt(loan.id);
+    const kept = await db.transactions.get(pay.id);
+    expect(kept).toBeTruthy();
+    expect(kept?.debtId).toBeUndefined();
+  });
+});
+
 describe("sao lưu", () => {
   async function sample(): Promise<Backup> {
     await spend(45_000, { categoryId: await categoryId("Ăn uống") });
     await repo.saveBudget({ name: "Ăn", categoryId: await categoryId("Ăn uống"), amountMinor: 9, startMonth: "2026-12", enabled: true });
     await repo.saveRecurring({ transactionTemplate: { type: "income", amountMinor: 1, accountId: bank.id, title: "Lương", categoryId: await categoryId("Lương") }, frequency: "monthly", interval: 1, nextDate: today, enabled: true });
+    const debt = await repo.saveDebt({ name: "SPayLater", kind: "billing", statementDay: 24, dueDay: 10, startCycle: "2026-12", payFromAccountId: bank.id, categoryId: await categoryId("Mua sắm") });
+    await repo.recordDebtStatement(debt.id, "2026-12", 500_000);
+    await repo.payDebt({ debtId: debt.id, amountMinor: 200_000, fromAccountId: bank.id, categoryId: await categoryId("Mua sắm"), cycle: "2026-12" });
     await repo.updateSettings({ aiEnabled: true, aiConsent: true });
     return repo.exportAll();
   }
@@ -168,11 +228,17 @@ describe("sao lưu", () => {
     await other.replaceAll(parseBackup(JSON.stringify(backup)));
     const again = await other.exportAll();
     const key = (b: Backup) => ({ ...b, exportedAt: "", settings: { ...b.settings, aiConsent: false } });
-    for (const table of ["accounts", "categories", "transactions", "budgets", "recurring"] as const) {
+    for (const table of ["accounts", "categories", "transactions", "budgets", "recurring", "debts"] as const) {
       const sort = (b: Backup) => [...key(b)[table]].sort((x, y) => x.id.localeCompare(y.id));
       expect(sort(again)).toEqual(sort(backup));
     }
     expect(again.settings).toEqual({ ...backup.settings, aiConsent: false });
+  });
+  it("tương thích ngược tệp sao lưu cũ chưa có bảng debts", async () => {
+    const backup = await sample();
+    const legacy = { ...backup, transactions: backup.transactions.filter((t) => !t.debtId) } as Partial<Backup>;
+    delete legacy.debts;
+    expect(parseBackup(JSON.stringify(legacy)).debts).toEqual([]);
   });
   it.each<[string, (b: Backup) => void]>([
     ["trùng ID", (b) => b.accounts.push(b.accounts[0])],
@@ -181,6 +247,8 @@ describe("sao lưu", () => {
     ["ngân sách theo danh mục thu", (b) => (b.budgets[0].categoryId = b.categories.find((c) => c.type === "income")!.id)],
     ["lịch thiếu tài khoản", (b) => (b.recurring[0].transactionTemplate.accountId = crypto.randomUUID())],
     ["lịch sai danh mục", (b) => (b.recurring[0].transactionTemplate.categoryId = b.categories.find((c) => c.type === "expense")!.id)],
+    ["nợ thiếu ví trả", (b) => (b.debts[0].payFromAccountId = crypto.randomUUID())],
+    ["giao dịch trỏ nợ không có", (b) => (b.transactions.find((t) => t.debtId)!.debtId = crypto.randomUUID())],
     ["số tiền lẻ", (b) => (b.transactions[0].amountMinor = 0.5)],
     ["sai phiên bản", (b) => ((b as { schemaVersion: number }).schemaVersion = 2)],
   ])("từ chối tệp %s", async (_name, corrupt) => {

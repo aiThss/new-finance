@@ -3,10 +3,11 @@ import { useDeferredValue, useMemo, useState } from "react";
 import { cashFlow } from "@/domain/balance";
 import { formatDay } from "@/domain/dates";
 import { balanceHistory, inPeriod, MAX_DAY, MIN_DAY, monthlyFlow, periodProblem, presetPeriod, reportMonths, spendingByCategory, topMerchants, type ReportPreset } from "@/domain/reports";
+import { accountTypeLabels } from "@/domain/schema";
 import { BalanceChart, FlowChart, RankBars } from "@/ui/charts";
 import { useData } from "@/ui/data";
-import { CategoryTile } from "@/ui/icons";
-import { Choices, EmptyState, Money, Notice, Screen, Section, SelectField, TextField } from "@/ui/parts";
+import { AccountTile, CategoryTile } from "@/ui/icons";
+import { Choices, EmptyState, Money, Notice, Screen, Section, SelectField, TextField, type SelectOption } from "@/ui/parts";
 
 const presets: { value: ReportPreset; label: string }[] = [
   { value: "this-month", label: "Tháng này" },
@@ -18,10 +19,23 @@ const presets: { value: ReportPreset; label: string }[] = [
 ];
 
 export function Reports() {
-  const { ready, today, transactions, accounts, categoryById } = useData();
+  const { ready, today, transactions, accounts, balances, categoryById } = useData();
   const [preset, setPreset] = useState<ReportPreset>("this-month");
   const [custom, setCustom] = useState(() => presetPeriod("this-month", today));
   const [accountId, setAccountId] = useState("");
+  const accountOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: "", label: "Tất cả, gồm ví đã lưu trữ", dividerAfter: true },
+      ...accounts.map((a) => ({
+        value: a.id,
+        label: a.name,
+        description: `${accountTypeLabels[a.type]}${a.archived ? " · lưu trữ" : ""}`,
+        icon: <AccountTile type={a.type} className="!size-8 !rounded-[10px] [&>svg]:!size-4" />,
+        trailing: <Money value={balances.get(a.id) ?? 0} />,
+      })),
+    ],
+    [accounts, balances],
+  );
   const problem = preset === "custom" ? periodProblem(custom.from, custom.to) : null;
   const choice = useDeferredValue(preset);
   const period = useMemo(() => (choice === "custom" ? custom : presetPeriod(choice, today)), [choice, custom, today]);
@@ -138,15 +152,7 @@ export function Reports() {
             {accounts.length > 0 && (
               <Section title="Lịch sử số dư">
                 <div className="panel flex flex-col gap-4 p-5">
-                  <SelectField label="Tài khoản" value={accountId} onChange={setAccountId}>
-                    <option value="">Tất cả, gồm ví đã lưu trữ</option>
-                    {accounts.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.name}
-                        {a.archived ? " (lưu trữ)" : ""}
-                      </option>
-                    ))}
-                  </SelectField>
+                  <SelectField label="Tài khoản" value={accountId} onChange={setAccountId} options={accountOptions} />
                   {history.length > 0 && <BalanceChart data={history} />}
                 </div>
               </Section>

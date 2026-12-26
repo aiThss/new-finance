@@ -1,5 +1,5 @@
 import Dexie, { type Table } from "dexie";
-import { defaultSettings, type Account, type Budget, type Category, type RecurringRule, type Settings, type Transaction } from "../domain/schema";
+import { defaultSettings, type Account, type Budget, type Category, type Debt, type RecurringRule, type Settings, type Transaction } from "../domain/schema";
 
 export type SettingsRow = Settings & { key: "app" };
 
@@ -9,6 +9,7 @@ export class TuiNhoDb extends Dexie {
   transactions!: Table<Transaction, string>;
   budgets!: Table<Budget, string>;
   recurring!: Table<RecurringRule, string>;
+  debts!: Table<Debt, string>;
   settings!: Table<SettingsRow, string>;
 
   constructor(name = "tui-nho") {
@@ -19,6 +20,15 @@ export class TuiNhoDb extends Dexie {
       transactions: "id, categoryId, recurringOccurrence, dailyCloseKey",
       budgets: "id",
       recurring: "id",
+      settings: "key",
+    });
+    this.version(2).stores({
+      accounts: "id",
+      categories: "id",
+      transactions: "id, categoryId, recurringOccurrence, dailyCloseKey, debtId",
+      budgets: "id",
+      recurring: "id",
+      debts: "id",
       settings: "key",
     });
     // Lần mở đầu tiên: 16 danh mục mặc định và cài đặt gốc, trong đúng transaction tạo CSDL.

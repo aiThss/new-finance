@@ -167,6 +167,7 @@ function RestoreSheet({ backup }: { backup: Backup }) {
               ["Danh mục", backup.categories.length],
               ["Ngân sách", backup.budgets.length],
               ["Lịch định kỳ", backup.recurring.length],
+              ["Khoản nợ", backup.debts.length],
             ] as const
           ).map(([label, count]) => (
             <div key={label} className="flex items-baseline justify-between gap-2 rounded-[14px] bg-raised px-3.5 py-2.5">
