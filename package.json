@@ -1,7 +1,7 @@
 {
   "name": "tui-nho",
-  "version": "1.2.7",
-  "androidVersionCode": 10,
+  "version": "1.2.8",
+  "androidVersionCode": 11,
   "private": true,
   "repository": "aiThss/new-finance",
   "type": "module",
