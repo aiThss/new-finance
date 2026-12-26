@@ -1,6 +1,7 @@
 # HANDOFF — Túi Nhỏ (`new finance`)
 
 ## Yêu cầu người dùng gần nhất (nguyên văn)
+- [x] "đẩy keystore lên github secret và tạo work flow để sau này tôi remote k có máy window cũng tự build khi nâng version được"
 - [x] "Đọc new-finance và thêm tính năng trả nợ nữa nhé, hiện có mỗi lịch định kì nhưng nợ thì biến động do ví spaylater chốt số sau 24 mỗi tháng. Với cải tiến giao diện lựa chọn option, hiện đang dùng default web/adroid app chứ chưa custom riêng"
 - [x] "bạn đã có kinh nghiệm trong việc add các model api key gemini, add giúp tôi vào prj này với, tham khảo từ check-in-love"
 - [x] "deploy cho tôi luôn đi"
@@ -8,6 +9,9 @@
 - [x] "gp + deploy"
 
 ## Trạng thái hiện tại (2026-12-26)
+- **Tự động build & phát hành Android APK trên GitHub Actions (`.github/workflows/release-android.yml`)**:
+  - Đã đẩy khóa ký từ `~/.tuinho-signing/` lên GitHub Repository Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`).
+  - Workflow tự chạy trên `ubuntu-latest` (Node 24 + JDK 21 + Android SDK + `npm run apk` kèm `aapt2` & `apksigner verify`) theo 3 cách: (1) đẩy thay đổi `package.json` lên `main` với version mới chưa có Release, (2) đẩy tag `vX.Y.Z`, (3) chạy tay `workflow_dispatch` (chọn `bump: none|patch|minor|major`, `force_rebuild`, `dry_run` — tự bump, build, đẩy tag & tạo GitHub Release trước khi đẩy `main`).
 - **Tính năng Trả nợ hỗ trợ nợ biến động theo kỳ sao kê (SPayLater, ví trả sau, thẻ tín dụng) & nợ cố định**:
   - Schema & Domain (`src/domain/schema.ts`, `src/domain/debts.ts`): thêm `Debt` với 2 loại `billing` (chốt số hàng tháng theo `statementDay`, hạn trả theo `dueDay`, tự xác định hạn cùng tháng hay tháng sau, lưu lịch sử từng kỳ `statements`) và `loan` (nợ cố định/vay cá nhân, hỗ trợ vay thêm & trả nhiều đợt). Số tiền đã trả và dư nợ còn lại được suy dẫn trực tiếp từ lịch sử giao dịch thực tế (`debtId`, `debtCycle`), nên sửa hoặc xóa/khôi phục giao dịch trong Thùng rác sẽ tự cập nhật lại dư nợ.
   - Database & Backup (`src/db/db.ts`, `src/db/repo.ts`, `src/domain/backup.ts`): nâng Dexie lên `version(2)` thêm bảng `debts` và index `debtId` trên `transactions`; hỗ trợ trả nợ ghi Chi tiêu (`expense`) hoặc Chuyển tiền (`transfer`) khi liên kết ví tín dụng để tránh tính chi 2 lần; tương thích ngược tệp sao lưu cũ chưa có `debts`.

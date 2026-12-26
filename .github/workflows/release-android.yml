@@ -1,0 +1,258 @@
+name: Release Android APK
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - package.json
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Tự nâng phiên bản (none = build đúng version hiện tại trong package.json)"
+        type: choice
+        default: none
+        options:
+          - none
+          - patch
+          - minor
+          - major
+      force_rebuild:
+        description: "Build lại và ghi đè APK nếu GitHub Release đã tồn tại"
+        type: boolean
+        default: false
+      dry_run:
+        description: "Chỉ build và soát chữ ký APK, không đẩy tag hay tạo Release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-android
+  cancel-in-progress: false
+
+jobs:
+  release-apk:
+    name: Build & Release Signed APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Determine release metadata
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          INPUT_BUMP: ${{ inputs.bump || 'none' }}
+          INPUT_FORCE: ${{ inputs.force_rebuild || false }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+
+          bumped="false"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$INPUT_BUMP" != "none" ]; then
+            if [ "$REF_TYPE" != "branch" ] || [ "$REF_NAME" != "main" ]; then
+              echo "::error::Chỉ hỗ trợ nâng phiên bản tự động trên nhánh main (hiện tại: ${REF_TYPE}/${REF_NAME})."
+              exit 1
+            fi
+            node scripts/version.mjs bump "$INPUT_BUMP"
+            bumped="true"
+          fi
+
+          VERSION=$(jq -r '.version' package.json)
+          VERSION_CODE=$(jq -r '.androidVersionCode' package.json)
+          TAG="v${VERSION}"
+
+          if [ "$EVENT_NAME" = "push" ] && [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "$TAG" ]; then
+            echo "::error::Tag ${REF_NAME} không khớp phiên bản ${TAG} trong package.json."
+            exit 1
+          fi
+
+          release_exists="false"
+          has_apk="false"
+          if assets=$(gh release view "$TAG" --json assets --jq '.assets[].name' 2>/dev/null); then
+            release_exists="true"
+            if printf '%s\n' "$assets" | grep -qx 'tui-nho.apk'; then
+              has_apk="true"
+            fi
+          fi
+
+          should_run="true"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            echo "Chế độ dry_run: build & kiểm tra chữ ký cho ${TAG} (versionCode ${VERSION_CODE}), không phát hành."
+          elif [ "$INPUT_FORCE" = "true" ]; then
+            echo "Chế độ force_rebuild: build lại & cập nhật APK cho ${TAG} (versionCode ${VERSION_CODE})."
+          elif [ "$has_apk" = "true" ]; then
+            echo "Release ${TAG} đã có sẵn tui-nho.apk → bỏ qua build."
+            should_run="false"
+          else
+            echo "Chuẩn bị build & phát hành APK cho ${TAG} (versionCode ${VERSION_CODE})."
+          fi
+
+          {
+            echo "version=${VERSION}"
+            echo "version_code=${VERSION_CODE}"
+            echo "tag=${TAG}"
+            echo "bumped=${bumped}"
+            echo "release_exists=${release_exists}"
+            echo "has_apk=${has_apk}"
+            echo "should_run=${should_run}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Verify signing secrets
+        if: steps.meta.outputs.should_run == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_STORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::Thiếu GitHub Secret bắt buộc: ${name}"
+              exit 1
+            fi
+          done
+
+      - name: Setup Node.js
+        if: steps.meta.outputs.should_run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Java 21
+        if: steps.meta.outputs.should_run == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle cache
+        if: steps.meta.outputs.should_run == 'true'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        if: steps.meta.outputs.should_run == 'true'
+        run: npm ci
+
+      - name: Prepare Android signing keystore
+        if: steps.meta.outputs.should_run == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          SIGNING_DIR="${RUNNER_TEMP}/tuinho-signing"
+          mkdir -p "$SIGNING_DIR"
+          chmod 700 "$SIGNING_DIR"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "${SIGNING_DIR}/tui-nho.p12"
+          chmod 600 "${SIGNING_DIR}/tui-nho.p12"
+          cat > "${SIGNING_DIR}/signing.properties" <<EOF
+          storeFile=tui-nho.p12
+          keyAlias=${ANDROID_KEY_ALIAS}
+          storePassword=${ANDROID_STORE_PASSWORD}
+          keyPassword=${ANDROID_KEY_PASSWORD}
+          EOF
+          chmod 600 "${SIGNING_DIR}/signing.properties"
+          echo "TUINHO_SIGNING=${SIGNING_DIR}/signing.properties" >> "$GITHUB_ENV"
+
+      - name: Prepare Android SDK & Gradle wrapper
+        if: steps.meta.outputs.should_run == 'true'
+        run: |
+          set -euo pipefail
+          chmod +x android/gradlew
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Build & verify signed APK
+        if: steps.meta.outputs.should_run == 'true'
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+        run: npm run apk
+
+      - name: Upload APK artifact
+        if: steps.meta.outputs.should_run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-nho-${{ steps.meta.outputs.tag }}-apk
+          path: |
+            releases/${{ steps.meta.outputs.tag }}/tui-nho.apk
+            releases/${{ steps.meta.outputs.tag }}/tui-nho.apk.sha256
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Publish tag and GitHub Release
+        if: steps.meta.outputs.should_run == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUMPED: ${{ steps.meta.outputs.bumped }}
+          RELEASE_EXISTS: ${{ steps.meta.outputs.release_exists }}
+        run: |
+          set -euo pipefail
+          APK="releases/${TAG}/tui-nho.apk"
+          SHA="${APK}.sha256"
+
+          if [ "$BUMPED" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package.json package-lock.json
+            git commit -m "chore(release): Tui Nho ${TAG}"
+            git tag "${TAG}" HEAD
+            # Đẩy tag và tạo Release kèm APK trước khi đẩy main (đường dự phòng đọc package.json ở main).
+            git push origin "refs/tags/${TAG}"
+          elif ! git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "refs/tags/${TAG}$"; then
+            git tag "${TAG}" HEAD
+            git push origin "refs/tags/${TAG}"
+          fi
+
+          if [ "$RELEASE_EXISTS" = "true" ]; then
+            gh release upload "$TAG" "$APK" "$SHA" --clobber
+          else
+            gh release create "$TAG" "$APK" "$SHA" \
+              --title "Túi Nhỏ ${VERSION}" \
+              --generate-notes \
+              --verify-tag
+          fi
+
+          if [ "$BUMPED" = "true" ]; then
+            git push origin HEAD:main
+          fi
+
+      - name: Write job summary
+        if: steps.meta.outputs.should_run == 'true'
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          SHA_LINE=$(cat "releases/${TAG}/tui-nho.apk.sha256")
+          {
+            echo "### Túi Nhỏ ${TAG} (versionCode ${VERSION_CODE})"
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              echo "- Chế độ: **Dry run** (đã build & kiểm tra chữ ký thành công, chưa tạo Release)"
+            else
+              echo "- GitHub Release: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+            fi
+            echo "- SHA-256: \`${SHA_LINE}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Clean up signing keystore
+        if: always()
+        run: rm -rf "${RUNNER_TEMP}/tuinho-signing"

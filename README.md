@@ -56,6 +56,13 @@ npm run apk        # kiểm tra, build, ký, soát lại → releases/v<phiên b
 
 `package.json` là nơi duy nhất ghi `version`, `androidVersionCode` và `repository`.
 
+**Tự động trên GitHub Actions (không cần máy Windows/Android SDK):** workflow `.github/workflows/release-android.yml` dùng khóa ký lưu trong GitHub Secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_STORE_PASSWORD`, `ANDROID_KEY_PASSWORD`) để kiểm tra, build, ký, soát `aapt2`/`apksigner` và đăng GitHub Release kèm `tui-nho.apk` + `.sha256`:
+
+- **Bấm 1 nút từ GitHub Actions (điện thoại/web):** mở tab **Actions → Release Android APK → Run workflow**, chọn `bump` (`patch` / `minor` / `major`). Workflow tự tăng phiên bản, build APK, đẩy tag, tạo Release rồi mới đẩy `main`.
+- **Hoặc đẩy bản nâng phiên bản từ máy bất kỳ:** chạy `npm run version:bump patch`, commit rồi `git push origin main` (hoặc đẩy tag `vX.Y.Z`) — workflow tự build và đăng Release cho phiên bản mới.
+
+**Phát hành thủ công trên máy cục bộ:**
+
 ```
 npm run version:bump patch      # hoặc minor, major
 git commit -am "Phát hành 1.0.1" && git tag v1.0.1
